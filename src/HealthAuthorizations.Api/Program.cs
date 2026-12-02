@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using HealthAuthorizations.Api.Errors;
 using HealthAuthorizations.Api.Infrastructure;
 using HealthAuthorizations.Api.OpenApi;
+using HealthAuthorizations.Api.Reliability;
 using HealthAuthorizations.Api.Security;
 using HealthAuthorizations.Application;
 using HealthAuthorizations.Application.Abstractions;
@@ -18,6 +19,7 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddApiDocumentation();
 builder.Services.AddSecurity(builder.Configuration);
+builder.Services.AddReliability(builder.Configuration);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
@@ -31,12 +33,15 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     await app.Services.ApplyMigrationsAsync();
 }
 
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseSecurity();
+app.UseRequestTimeouts();
 
 app.MapControllers();
 app.MapApiDocumentation();
+app.MapHealthEndpoints();
 
 await app.RunAsync();
 

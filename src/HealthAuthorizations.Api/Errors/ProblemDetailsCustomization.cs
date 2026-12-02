@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Http;
+using HealthAuthorizations.Api.Reliability;
 
 namespace HealthAuthorizations.Api.Errors;
 
@@ -16,6 +16,10 @@ internal static class ProblemDetailsCustomization
 
         problem.Instance ??= $"{http.Request.Method} {http.Request.Path}";
         problem.Extensions.TryAdd("traceId", http.TraceIdentifier);
+        if (CorrelationIdMiddleware.Get(http) is { } correlationId)
+        {
+            problem.Extensions.TryAdd("correlationId", correlationId);
+        }
 
         if (problem.Extensions.ContainsKey("code"))
         {

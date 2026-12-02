@@ -103,4 +103,5 @@ internal static class ApiErrorCodes
     public const string Forbidden = "FORBIDDEN";
     public const string InvalidCredentials = "INVALID_CREDENTIALS";
     public const string TooManyRequests = "TOO_MANY_REQUESTS";
+    public const string Timeout = "TIMEOUT";
 }

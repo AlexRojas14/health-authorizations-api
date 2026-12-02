@@ -39,10 +39,12 @@ public class ApiFactory(SqlServerFixture database) : WebApplicationFactory<Progr
 
     protected virtual int TokenPermitLimit => 1000;
 
+    protected virtual string ConnectionString => database.ConnectionString;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Default", database.ConnectionString);
+        builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "false");
         builder.UseSetting("Jwt:SigningKey", "integration-tests-signing-key-with-at-least-32-chars");
         builder.UseSetting("RateLimiting:TokenPermitLimit", TokenPermitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -99,4 +101,11 @@ public sealed class RateLimitedApiFactory(SqlServerFixture database) : ApiFactor
     public const int TokenLimit = 2;
 
     protected override int TokenPermitLimit => TokenLimit;
+}
+
+/// <summary>Same API pointing to a SQL Server that does not exist, to exercise the readiness probe.</summary>
+public sealed class UnreachableDatabaseApiFactory(SqlServerFixture database) : ApiFactory(database)
+{
+    protected override string ConnectionString =>
+        "Server=127.0.0.1,1;Database=Nothing;User Id=sa;Password=unused;TrustServerCertificate=True;Connect Timeout=2";
 }

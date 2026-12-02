@@ -88,6 +88,24 @@ Se envía como `Authorization: Bearer <token>`. En Scalar, pegue el token en **A
 | 403 | El rol no permite la operación | `FORBIDDEN` |
 | 429 | Se superó el límite de solicitudes | `TOO_MANY_REQUESTS` |
 
+### Confiabilidad y consistencia
+
+| Riesgo | Cómo se resuelve |
+|---|---|
+| Datos inconsistentes ante errores | Cada operación se guarda con un único `SaveChanges` (transacción atómica); el agregado valida todo antes de modificarse; restricciones `CHECK` y claves foráneas en la base como última defensa |
+| Dos usuarios modifican lo mismo | Concurrencia optimista con `rowversion`: `ETag` / `If-Match` → `412` al que llega tarde |
+| Duplicados por reintentos o doble clic | `Idempotency-Key` con índice único en la base: aunque dos solicitudes iguales lleguen a la vez, solo una crea |
+| Fallas transitorias de SQL Server | Reintentos automáticos de EF Core (`EnableRetryOnFailure`); la idempotencia evita duplicar si un reintento repite un guardado que sí llegó |
+| Solicitudes colgadas | Tiempo máximo de 30 s por solicitud → `504` (`Reliability:RequestTimeoutSeconds`) |
+| Reinicios y despliegues | Al recibir la señal de apagado, las solicitudes en curso tienen 30 s para terminar (`Reliability:ShutdownTimeoutSeconds`) |
+
+**Health checks** (públicos y sin límite de solicitudes, pensados para Kubernetes):
+
+- `GET /health/live`: el proceso responde. No consulta dependencias, para que una caída de SQL Server no provoque reinicios en cadena.
+- `GET /health/ready`: SQL Server responde (`503` si no). Mientras falle, el balanceador deja de enviar tráfico a esa instancia.
+
+**Correlation id**: cada respuesta incluye `X-Correlation-Id`. Si el cliente lo envía, se respeta (así varios servicios comparten el mismo id); si no, se genera. Aparece en los logs, en la traza y en los errores (`correlationId`), para seguir un caso de soporte de punta a punta.
+
 ## Base de datos
 
 - **Migraciones EF Core**: `src/HealthAuthorizations.Infrastructure/Persistence/Migrations`.

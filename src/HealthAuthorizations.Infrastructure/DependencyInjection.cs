@@ -1,10 +1,12 @@
 using HealthAuthorizations.Application.Abstractions;
+using HealthAuthorizations.Infrastructure.Health;
 using HealthAuthorizations.Infrastructure.Persistence;
 using HealthAuthorizations.Infrastructure.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace HealthAuthorizations.Infrastructure;
 
@@ -32,6 +34,10 @@ public static class DependencyInjection
 
         return services;
     }
+
+    /// <summary>Registers the readiness check of the database, tagged for the readiness endpoint.</summary>
+    public static IHealthChecksBuilder AddInfrastructureHealthChecks(this IHealthChecksBuilder builder, params string[] tags) =>
+        builder.AddCheck<DatabaseHealthCheck>("sqlserver", HealthStatus.Unhealthy, tags);
 
     /// <summary>
     /// Applies pending migrations. Meant for local development and docker compose;
