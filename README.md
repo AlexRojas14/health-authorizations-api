@@ -234,6 +234,7 @@ Build ──┬─ Test          compilación (analizadores + NuGetAudit), prueb
         └─ Dependencies  paquetes NuGet vulnerables y configuración de Docker (Trivy)
 Images ─── api │ migrations │ consumer  (en paralelo)
            construir → escanear con Trivy + SBOM → publicar en GHCR (solo main)
+Deploy ─── commit de la nueva etiqueta en el repositorio GitOps, overlay dev (solo main, opcional)
 ```
 
 - **Pull request**: se construyen y escanean las imágenes, pero no se publican. Una vulnerabilidad corregible HIGH/CRITICAL detiene el pipeline antes de publicar.
@@ -250,8 +251,27 @@ Images ─── api │ migrations │ consumer  (en paralelo)
    - contraseña: un *Personal Access Token* (classic) con el permiso `write:packages`
    - nombre de la conexión: **`ghcr`**
 3. Opcional, SonarCloud: variables del pipeline `SONAR_ENABLED=true`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY` y `SONAR_TOKEN`, esta última marcada como **secreta**. Sin `SONAR_ENABLED`, ese job no corre.
+4. Opcional, despliegue continuo: variables `GITOPS_ENABLED=true` y `GITOPS_TOKEN` (**secreta**), que es un *fine-grained token* de GitHub con *Contents: read and write* solo sobre el repositorio GitOps.
 
 Los paquetes de GHCR nacen privados. Kubernetes los descarga con un *pull secret*, o se pueden hacer públicos desde la configuración del paquete en GitHub.
+
+## Despliegue (Kubernetes + GitOps)
+
+Los manifiestos viven en un repositorio aparte, [`health-authorizations-gitops`](https://github.com/AlexRojas14/health-authorizations-gitops). Ese repositorio describe el estado deseado del clúster y **Argo CD** lo aplica: nadie ejecuta `kubectl apply` contra los ambientes, y el pipeline no tiene credenciales del clúster.
+
+```
+push a main ─► pipeline: pruebas → imágenes en GHCR → commit "newTag: <sha>" en overlays/dev
+                                                              │
+                                     Argo CD detecta el commit ┘─► sincroniza dev
+promoción a prod: pull request revisado que copia las etiquetas a overlays/prod ─► Sync manual
+```
+
+- **Kustomize**: una base común y un overlay por ambiente. Dev usa SQL Server, RabbitMQ y Aspire Dashboard dentro del clúster; prod usa servicios administrados y TLS.
+- **Orden del despliegue** (*sync waves* de Argo CD): namespace → ServiceAccount, NetworkPolicies y secretos → job de migraciones (*hook*) → API y consumidor. Si las migraciones fallan, la versión nueva de la API no se despliega.
+- **Sin downtime**: *rolling update* con `maxUnavailable: 0`, *readiness probe* en `/health/ready`, `preStop` y apagado ordenado; HPA y PodDisruptionBudget.
+- **Seguridad**: Pod Security `restricted`, contenedores sin root con sistema de archivos de solo lectura, NetworkPolicies con denegación por defecto, y un login SQL con permisos mínimos para la API (las migraciones usan otro). En prod, los secretos vienen de Azure Key Vault mediante External Secrets.
+
+Los detalles, la validación sin clúster (`scripts/validate.ps1`) y cómo levantarlo en un clúster local están en el README de ese repositorio.
 
 ## Estructura
 

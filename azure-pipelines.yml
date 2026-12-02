@@ -1,6 +1,7 @@
 # CI/CD in Azure DevOps.
 #   Pull request -> build, tests + coverage gate, Sonar (if enabled), images built and scanned (not published).
-#   main         -> the same, and the images are published to GitHub Container Registry (GHCR).
+#   main         -> the same, and the images are published to GitHub Container Registry (GHCR);
+#                   with GITOPS_ENABLED, the new tag is committed to the GitOps repo (dev).
 # Every step calls the same scripts used locally (scripts/quality), so a failure can be reproduced
 # on a developer machine. Setup (service connection and variables): README, section "Pipeline".
 
@@ -222,3 +223,62 @@ stages:
               echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/image.md"
             displayName: Resumen
             condition: succeeded()
+
+  # Continuous deployment through GitOps: the pipeline never touches the cluster. It commits the
+  # new immutable tag to the dev overlay of the GitOps repository and Argo CD applies it.
+  # Production is promoted with a reviewed pull request in that repository.
+  # Requires the variable GITOPS_ENABLED=true and the secret GITOPS_TOKEN (GitHub fine-grained
+  # token with "Contents: read and write" on health-authorizations-gitops only).
+  - stage: Deploy
+    displayName: Despliegue en dev (GitOps)
+    dependsOn: Images
+    condition: >-
+      and(succeeded(),
+          eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+          ne(variables['Build.Reason'], 'PullRequest'),
+          eq(variables['GITOPS_ENABLED'], 'true'))
+    jobs:
+      - job: UpdateDev
+        displayName: Actualizar la etiqueta en el overlay de dev
+        timeoutInMinutes: 10
+        variables:
+          gitopsRepository: github.com/AlexRojas14/health-authorizations-gitops.git
+          overlay: apps/health-authorizations/overlays/dev/kustomization.yaml
+        steps:
+          - checkout: none
+
+          # Only the "newTag" line under each image changes (comments and layout are kept).
+          # The commit is retried on top of the latest main if another pipeline pushed first.
+          - bash: |
+              set -euo pipefail
+              tag="${BUILD_SOURCEVERSION:0:7}"
+              auth="$(printf 'x-access-token:%s' "$GITOPS_TOKEN" | base64 -w0)"
+              git -c http.extraheader="Authorization: Basic $auth" clone --depth 1 "https://$(gitopsRepository)" gitops
+              cd gitops
+              git config user.name "Azure Pipelines"
+              git config user.email "pipelines@health-authorizations.invalid"
+              for image in health-authorizations-api health-authorizations-migrations health-authorizations-events-consumer; do
+                sed -i "\#name: $(imageRegistry)/$image\$#{n;s#newTag: .*#newTag: $tag#}" "$(overlay)"
+              done
+              updated="$(grep -c "newTag: $tag\$" "$(overlay)")"
+              if [ "$updated" -ne 3 ]; then
+                echo "Se esperaban 3 imágenes en $(overlay); se actualizaron $updated." >&2
+                exit 1
+              fi
+              if git diff --quiet; then
+                echo "El overlay de dev ya apunta a $tag."
+                exit 0
+              fi
+              git commit -am "deploy(dev): health-authorizations $tag (build $(Build.BuildNumber))"
+              for attempt in 1 2 3; do
+                if git -c http.extraheader="Authorization: Basic $auth" push origin HEAD:main; then
+                  echo "Dev actualizado a $tag; Argo CD lo aplicará en la próxima sincronización."
+                  exit 0
+                fi
+                git -c http.extraheader="Authorization: Basic $auth" pull --rebase origin main
+              done
+              echo "No se pudo publicar el cambio en el repositorio GitOps." >&2
+              exit 1
+            displayName: Commit de la nueva etiqueta en el repositorio GitOps
+            env:
+              GITOPS_TOKEN: $(GITOPS_TOKEN)
