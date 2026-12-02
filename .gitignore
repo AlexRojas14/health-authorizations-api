@@ -486,11 +486,11 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Configuración local
+# Local configuration
 .env
 *.local.json
 
-# Reportes de calidad
+# Quality reports
 coverage/
 TestResults/
 .sonarqube/

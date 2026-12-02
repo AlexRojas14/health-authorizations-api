@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>health-authorizations-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HealthAuthorizations.Application\HealthAuthorizations.Application.csproj" />
+    <ProjectReference Include="..\HealthAuthorizations.Infrastructure\HealthAuthorizations.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- Permite que los tests de integración usen la clase Program -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="HealthAuthorizations.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

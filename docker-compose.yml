@@ -1,15 +1,15 @@
-# Dependencias para desarrollo local.
-# Uso: copiar .env.example a .env y ejecutar `docker compose up -d`
-name: autorizaciones
+# Local development dependencies.
+# Usage: copy .env.example to .env and run `docker compose up -d --wait`
+name: health-authorizations
 
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: autorizaciones-sqlserver
+    container_name: health-authorizations-sqlserver
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
-      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?Define SQL_SA_PASSWORD en el archivo .env}
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?Set SQL_SA_PASSWORD in the .env file}
       MSSQL_MEMORY_LIMIT_MB: 2048
     ports:
       - "${SQL_PORT:-14333}:1433"

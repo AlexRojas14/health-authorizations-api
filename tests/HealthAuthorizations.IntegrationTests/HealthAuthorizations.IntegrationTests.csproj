@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
@@ -6,7 +6,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Autorizaciones.Api\Autorizaciones.Api.csproj" />
+    <ProjectReference Include="..\..\src\HealthAuthorizations.Api\HealthAuthorizations.Api.csproj" />
   </ItemGroup>
 
 </Project>

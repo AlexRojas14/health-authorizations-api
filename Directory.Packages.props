@@ -1,11 +1,11 @@
 <Project>
-  <!-- Central Package Management: todas las versiones se definen aquí -->
+  <!-- Central Package Management: every package version is defined here -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
-  <!-- Analizador estático aplicado a todos los proyectos (mismas reglas que SonarCloud) -->
+  <!-- Static analyzer applied to every project (same rules as SonarCloud) -->
   <ItemGroup>
     <GlobalPackageReference Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
   </ItemGroup>
@@ -15,9 +15,9 @@
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
   </ItemGroup>
 
-  <!-- Pruebas -->
+  <!-- Tests -->
   <ItemGroup>
-    <!-- xUnit v3 corre sobre Microsoft.Testing.Platform (habilitado en global.json) -->
+    <!-- xUnit v3 runs on Microsoft.Testing.Platform (enabled in global.json) -->
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />

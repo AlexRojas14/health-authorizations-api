@@ -1,5 +1,5 @@
 @baseUrl = http://localhost:5080
 
-### Documento OpenAPI (solo Development)
+### OpenAPI document (Development only)
 GET {{baseUrl}}/openapi/v1.json
 Accept: application/json
