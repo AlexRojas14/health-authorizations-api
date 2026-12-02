@@ -202,6 +202,28 @@ dotnet test
 
 Las pruebas de integración levantan su propio SQL Server y RabbitMQ con Testcontainers (requiere Docker). Con poca RAM conviene detener antes el SQL Server de desarrollo: `docker compose stop`.
 
+## Calidad y seguridad
+
+Los mismos scripts corren en local y en el pipeline, así que un error se ve antes de subir el cambio.
+
+| Control | Cómo | Falla si |
+|---|---|---|
+| Análisis estático | SonarAnalyzer.CSharp (mismas reglas que SonarCloud) y analizadores .NET en cada compilación, con `TreatWarningsAsErrors` | Hay cualquier advertencia |
+| Arquitectura | NetArchTest: dependencias entre capas, implementaciones no públicas, sin setters públicos en el dominio | Se rompe una regla |
+| Cobertura | `./scripts/quality/test-coverage.ps1`: todas las pruebas con cobertura y reporte HTML en `TestResults/coverage/report` | Líneas o ramas por debajo del 80 % |
+| Paquetes vulnerables | NuGetAudit en cada restauración, incluidos los transitivos | Hay una vulnerabilidad moderada o mayor |
+| Imágenes y Dockerfile | `./scripts/quality/scan-vulnerabilities.ps1`: Trivy sobre las 3 imágenes y la configuración de Docker | Hay un hallazgo HIGH o CRITICAL que tiene corrección |
+| SonarCloud | `./scripts/quality/sonar.ps1`: panel, historial, duplicación, *security hotspots* y quality gate | No pasa el quality gate |
+| Actualizaciones | Dependabot (`.github/dependabot.yml`): PR semanales de NuGet e imágenes, agrupados por familia | — |
+
+**Cobertura actual: 96 % de líneas y 93 % de ramas** (223 pruebas). Se mide solo el código de producción: dominio, aplicación, infraestructura y API. Quedan fuera las migraciones generadas, el código de los generadores y el consumidor de ejemplo (configuración en `codecoverage.settings.xml`). Las pruebas que dependen del tiempo usan un reloj controlado (`TimeProvider`), así que no fallan por la velocidad de la máquina.
+
+```powershell
+./scripts/quality/test-coverage.ps1                   # pruebas + cobertura (mínimo 80 %)
+./scripts/quality/scan-vulnerabilities.ps1            # NuGet + Trivy (requiere las imágenes: docker compose --profile app build)
+$env:SONAR_TOKEN = '<token>'; ./scripts/quality/sonar.ps1 -Organization <org> -ProjectKey <clave>
+```
+
 ## Estructura
 
 ```

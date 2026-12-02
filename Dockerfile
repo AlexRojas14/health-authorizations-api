@@ -57,12 +57,14 @@ WORKDIR /app
 COPY --from=publish-migrations /app/efbundle .
 # The bundle is a single-file app that unpacks itself; /tmp keeps the container read-only otherwise.
 ENV DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp
+USER app
 # The connection string comes from ConnectionStrings__Default, read by the API startup code.
 ENTRYPOINT ["./efbundle"]
 
 FROM ${RUNTIME_IMAGE} AS consumer
 WORKDIR /app
 COPY --from=publish-consumer /app .
+USER app
 ENTRYPOINT ["dotnet", "HealthAuthorizations.EventsConsumer.dll"]
 
 # Last stage, so a plain "docker build ." produces the API.
@@ -72,4 +74,6 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_gcServer=1
 EXPOSE 8080
 COPY --from=publish-api /app .
+# Explicit non-root user (uid 1654, defined by the base image).
+USER app
 ENTRYPOINT ["dotnet", "HealthAuthorizations.Api.dll"]

@@ -1,0 +1,35 @@
+# Weekly pull requests with dependency updates (security updates arrive as soon as published).
+# Related packages are grouped so they update together and stay on the same version.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      microsoft:
+        patterns: ["Microsoft.*", "System.*"]
+      opentelemetry:
+        patterns: ["OpenTelemetry*"]
+      testing:
+        patterns: ["xunit*", "Shouldly", "Testcontainers*", "Microsoft.Testing.*", "NetArchTest*"]
+      serilog:
+        patterns: ["Serilog*"]
+      asp-versioning:
+        patterns: ["Asp.Versioning.*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3

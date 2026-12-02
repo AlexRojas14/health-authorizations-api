@@ -14,6 +14,12 @@
     <!-- CS1591: do not require XML docs on every public member -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
 
+    <!-- Vulnerable packages (direct or transitive) break the build: moderate and above are errors -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901</WarningsNotAsErrors>
+
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(TF_BUILD)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>

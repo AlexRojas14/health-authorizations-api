@@ -34,10 +34,26 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await dbContext.Database.MigrateAsync();
     }
 
-    public ApplicationDbContext CreateDbContext(TimeProvider? timeProvider = null)
+    /// <summary>
+    /// Creates and migrates another database in the same container, for tests that must not
+    /// see the rows other tests write in parallel (for example, the outbox processor).
+    /// </summary>
+    public async Task<string> CreateDatabaseAsync(string name)
+    {
+        var connectionString = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString)
+        {
+            InitialCatalog = name,
+        }.ConnectionString;
+
+        await using var dbContext = CreateDbContext(connectionString: connectionString);
+        await dbContext.Database.MigrateAsync();
+        return connectionString;
+    }
+
+    public ApplicationDbContext CreateDbContext(TimeProvider? timeProvider = null, string? connectionString = null)
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseSqlServer(ConnectionString)
+            .UseSqlServer(connectionString ?? ConnectionString)
             .AddInterceptors(new AuditingInterceptor(new FixedUser(TestUser), timeProvider ?? TimeProvider.System))
             .Options;
 
