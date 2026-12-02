@@ -224,6 +224,35 @@ Los mismos scripts corren en local y en el pipeline, así que un error se ve ant
 $env:SONAR_TOKEN = '<token>'; ./scripts/quality/sonar.ps1 -Organization <org> -ProjectKey <clave>
 ```
 
+## Pipeline (Azure DevOps)
+
+[`azure-pipelines.yml`](azure-pipelines.yml) corre en cada pull request y en cada cambio a `main`. Cada paso llama a los mismos scripts que se usan en local, así que cualquier falla se puede reproducir en una máquina de desarrollo.
+
+```
+Build ──┬─ Test          compilación (analizadores + NuGetAudit), pruebas, cobertura ≥ 80 %
+        ├─ Sonar         SonarCloud y quality gate (opcional)
+        └─ Dependencies  paquetes NuGet vulnerables y configuración de Docker (Trivy)
+Images ─── api │ migrations │ consumer  (en paralelo)
+           construir → escanear con Trivy + SBOM → publicar en GHCR (solo main)
+```
+
+- **Pull request**: se construyen y escanean las imágenes, pero no se publican. Una vulnerabilidad corregible HIGH/CRITICAL detiene el pipeline antes de publicar.
+- **main**: las imágenes se publican en `ghcr.io/alexrojas14/<imagen>` con etiquetas inmutables (commit corto y número de build) y `latest`. El despliegue siempre usa una etiqueta inmutable, nunca `latest`.
+- **Trazabilidad**: cada imagen lleva etiquetas OCI (repositorio, commit, versión, fecha) y su **SBOM** CycloneDX queda como artefacto del build. Ante una vulnerabilidad nueva se puede saber qué versiones la contienen sin volver a escanear.
+- **Resultados**: pruebas, cobertura y reporte HTML se publican en la pestaña del build.
+
+**Configuración (una sola vez):**
+
+1. En Azure DevOps: *Pipelines → New pipeline → GitHub* → este repositorio → *Existing YAML file* → `/azure-pipelines.yml`.
+2. *Project settings → Service connections → Docker Registry → Others*:
+   - registro `https://ghcr.io`
+   - usuario de GitHub
+   - contraseña: un *Personal Access Token* (classic) con el permiso `write:packages`
+   - nombre de la conexión: **`ghcr`**
+3. Opcional, SonarCloud: variables del pipeline `SONAR_ENABLED=true`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY` y `SONAR_TOKEN`, esta última marcada como **secreta**. Sin `SONAR_ENABLED`, ese job no corre.
+
+Los paquetes de GHCR nacen privados. Kubernetes los descarga con un *pull secret*, o se pueden hacer públicos desde la configuración del paquete en GitHub.
+
 ## Estructura
 
 ```

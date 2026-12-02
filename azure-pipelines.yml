@@ -1,0 +1,224 @@
+# CI/CD in Azure DevOps.
+#   Pull request -> build, tests + coverage gate, Sonar (if enabled), images built and scanned (not published).
+#   main         -> the same, and the images are published to GitHub Container Registry (GHCR).
+# Every step calls the same scripts used locally (scripts/quality), so a failure can be reproduced
+# on a developer machine. Setup (service connection and variables): README, section "Pipeline".
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    exclude: ['*.md', docs/*, .github/*]
+
+pr:
+  branches:
+    include: [main]
+  paths:
+    exclude: ['*.md', docs/*, .github/*]
+
+variables:
+  buildConfiguration: Release
+  # Lowercase, as required by container registries.
+  imageRegistry: ghcr.io/alexrojas14
+  # Docker Registry service connection to ghcr.io (GitHub PAT with write:packages).
+  ghcrServiceConnection: ghcr
+  # Only main publishes images; pull requests stop after building and scanning them.
+  isMain: $[and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))]
+  NUGET_PACKAGES: $(Pipeline.Workspace)/.nuget/packages
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+pool:
+  vmImage: ubuntu-24.04
+
+stages:
+  - stage: Build
+    displayName: Compilación y pruebas
+    jobs:
+      - job: Test
+        displayName: Compilar, probar y medir cobertura
+        timeoutInMinutes: 30
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseDotNet@2
+            displayName: SDK de .NET (global.json)
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - task: Cache@2
+            displayName: Caché de paquetes NuGet
+            inputs:
+              key: 'nuget | "$(Agent.OS)" | Directory.Packages.props | **/*.csproj'
+              restoreKeys: 'nuget | "$(Agent.OS)"'
+              path: $(NUGET_PACKAGES)
+
+          # Static analysis (Sonar rules + .NET analyzers) and NuGetAudit run inside the build:
+          # any warning or vulnerable package fails here. Integration tests use Testcontainers
+          # (Docker is available on the hosted agent).
+          - pwsh: ./scripts/quality/test-coverage.ps1 -Configuration $(buildConfiguration) -MinimumLine 80 -MinimumBranch 80
+            displayName: Pruebas y cobertura mínima 80 %
+
+          - task: PublishTestResults@2
+            displayName: Publicar resultados de pruebas
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '**/*.trx'
+              searchFolder: $(Build.SourcesDirectory)/TestResults/coverage
+              mergeTestResults: true
+              failTaskOnFailedTests: true
+
+          - task: PublishCodeCoverageResults@2
+            displayName: Publicar cobertura
+            condition: succeededOrFailed()
+            inputs:
+              summaryFileLocation: $(Build.SourcesDirectory)/TestResults/coverage/report/Cobertura.xml
+
+          - publish: $(Build.SourcesDirectory)/TestResults/coverage/report
+            artifact: coverage-report
+            displayName: Guardar reporte de cobertura
+            condition: succeededOrFailed()
+
+      # Optional: runs only when the SONAR_ENABLED variable is "true" and SONAR_TOKEN (secret) exists.
+      - job: Sonar
+        displayName: SonarCloud y quality gate
+        condition: and(succeeded(), eq(variables['SONAR_ENABLED'], 'true'))
+        timeoutInMinutes: 30
+        steps:
+          - checkout: self
+            fetchDepth: 0 # full history: new-code detection and blame
+
+          - task: UseDotNet@2
+            displayName: SDK de .NET (global.json)
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - task: Cache@2
+            displayName: Caché de paquetes NuGet
+            inputs:
+              key: 'nuget | "$(Agent.OS)" | Directory.Packages.props | **/*.csproj'
+              restoreKeys: 'nuget | "$(Agent.OS)"'
+              path: $(NUGET_PACKAGES)
+
+          - pwsh: |
+              $common = @{ Organization = '$(SONAR_ORGANIZATION)'; ProjectKey = '$(SONAR_PROJECT_KEY)' }
+              if ('$(Build.Reason)' -eq 'PullRequest') {
+                ./scripts/quality/sonar.ps1 @common `
+                  -PullRequestKey '$(System.PullRequest.PullRequestNumber)' `
+                  -PullRequestBranch '$(System.PullRequest.SourceBranch)' `
+                  -PullRequestBase '$(System.PullRequest.TargetBranchName)'
+              }
+              else {
+                ./scripts/quality/sonar.ps1 @common -Branch '$(Build.SourceBranchName)'
+              }
+            displayName: Análisis de SonarCloud
+            env:
+              # Secret variables are not exposed to scripts unless mapped explicitly.
+              SONAR_TOKEN: $(SONAR_TOKEN)
+
+      - job: Dependencies
+        displayName: Paquetes y Dockerfile vulnerables
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseDotNet@2
+            displayName: SDK de .NET (global.json)
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - pwsh: ./scripts/quality/scan-vulnerabilities.ps1 -SkipImages
+            displayName: NuGet (con transitivos) y configuración de Docker
+
+  - stage: Images
+    displayName: Imágenes de contenedor
+    dependsOn: Build
+    jobs:
+      # One parallel job per image; all share the Dockerfile and its cached build stages.
+      - job: Image
+        displayName: Imagen
+        timeoutInMinutes: 30
+        strategy:
+          matrix:
+            api:
+              target: api
+              imageName: health-authorizations-api
+              description: API REST de autorizaciones de servicios de salud
+            migrations:
+              target: migrations
+              imageName: health-authorizations-migrations
+              description: Migraciones de base de datos (bundle de EF Core)
+            consumer:
+              target: consumer
+              imageName: health-authorizations-events-consumer
+              description: Consumidor de ejemplo de los eventos de autorizaciones
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - bash: |
+              short_sha="${BUILD_SOURCEVERSION:0:7}"
+              echo "##vso[task.setvariable variable=shortSha]$short_sha"
+              echo "##vso[task.setvariable variable=imageRef]$(imageRegistry)/$(imageName)"
+            displayName: Etiquetas de la imagen
+
+          # Immutable tags: the commit and the build number. "latest" is only a convenience for
+          # local runs; deployments (GitOps) always reference an immutable tag.
+          - bash: |
+              docker buildx build . \
+                --target "$(target)" \
+                --tag "$(imageRef):$(shortSha)" \
+                --tag "$(imageRef):$(Build.BuildNumber)" \
+                --tag "$(imageRef):latest" \
+                --label "org.opencontainers.image.source=$(Build.Repository.Uri)" \
+                --label "org.opencontainers.image.revision=$(Build.SourceVersion)" \
+                --label "org.opencontainers.image.version=$(Build.BuildNumber)" \
+                --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --label "org.opencontainers.image.title=$(imageName)" \
+                --label "org.opencontainers.image.description=$(description)" \
+                --load
+            displayName: Construir $(imageName)
+            env:
+              DOCKER_BUILDKIT: 1
+
+          # Blocks publishing when the image has fixable HIGH/CRITICAL vulnerabilities, and keeps
+          # its SBOM (inventory of everything inside) as a build artifact.
+          - pwsh: >
+              ./scripts/quality/scan-vulnerabilities.ps1 -SkipPackages -SkipConfig
+              -Images '$(imageRef):$(shortSha)'
+              -SbomDirectory '$(Build.ArtifactStagingDirectory)/sbom'
+            displayName: Escanear con Trivy y generar SBOM
+
+          - publish: $(Build.ArtifactStagingDirectory)/sbom
+            artifact: sbom-$(imageName)
+            displayName: Guardar SBOM
+
+          - task: Docker@2
+            displayName: Iniciar sesión en GHCR
+            condition: and(succeeded(), eq(variables.isMain, 'True'))
+            inputs:
+              command: login
+              containerRegistry: $(ghcrServiceConnection)
+
+          - bash: docker push --all-tags "$(imageRef)"
+            displayName: Publicar en GHCR
+            condition: and(succeeded(), eq(variables.isMain, 'True'))
+
+          - bash: |
+              {
+                echo "### $(imageName)"
+                echo ""
+                echo "- Imagen: \`$(imageRef):$(shortSha)\`"
+                echo "- Build: \`$(Build.BuildNumber)\`"
+                echo "- Publicada: $(isMain)"
+              } > "$(Agent.TempDirectory)/image.md"
+              echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/image.md"
+            displayName: Resumen
+            condition: succeeded()
