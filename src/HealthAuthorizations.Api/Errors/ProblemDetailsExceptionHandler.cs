@@ -99,4 +99,8 @@ internal static class ApiErrorCodes
     public const string BadRequest = "BAD_REQUEST";
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
     public const string InternalError = "INTERNAL_ERROR";
+    public const string Unauthorized = "UNAUTHORIZED";
+    public const string Forbidden = "FORBIDDEN";
+    public const string InvalidCredentials = "INVALID_CREDENTIALS";
+    public const string TooManyRequests = "TOO_MANY_REQUESTS";
 }

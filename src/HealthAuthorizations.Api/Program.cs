@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using HealthAuthorizations.Api.Errors;
 using HealthAuthorizations.Api.Infrastructure;
 using HealthAuthorizations.Api.OpenApi;
+using HealthAuthorizations.Api.Security;
 using HealthAuthorizations.Application;
 using HealthAuthorizations.Application.Abstractions;
 using HealthAuthorizations.Infrastructure;
@@ -13,13 +14,10 @@ builder.Services
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = InvalidModelStateResponse.Create);
 
-builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-{
-    context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}";
-    context.ProblemDetails.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
-});
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ProblemDetailsCustomization.Customize);
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddApiDocumentation();
+builder.Services.AddSecurity(builder.Configuration);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
@@ -35,6 +33,7 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseSecurity();
 
 app.MapControllers();
 app.MapApiDocumentation();

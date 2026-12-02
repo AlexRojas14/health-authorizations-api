@@ -15,7 +15,7 @@ API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizacio
 Copy-Item .env.example .env              # ajustar la contraseña de SQL Server
 docker compose up -d --wait              # SQL Server en localhost:14333
 dotnet tool restore                      # instala dotnet-ef (manifiesto local)
-./scripts/set-dev-secrets.ps1            # guarda la cadena de conexión en user-secrets
+./scripts/set-dev-secrets.ps1            # guarda la cadena de conexión y la clave JWT en user-secrets
 dotnet run --project src/HealthAuthorizations.Api
 ```
 
@@ -52,6 +52,28 @@ o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
 | `GET` | `/api/v1/providers`, `/api/v1/affiliates` | Prestadores por tipo; búsqueda paginada de afiliados |
 | `GET` | `/api/v1/cost-sharing-policies` | Políticas de distribución vigentes e históricas |
 
+### Seguridad
+
+Todos los endpoints requieren un JWT, salvo la documentación y `POST /api/v1/auth/token`. Para obtenerlo:
+
+```http
+POST /api/v1/auth/token
+{ "userName": "supervisor", "password": "Supervisor#2026" }
+```
+
+Se envía como `Authorization: Bearer <token>`. En Scalar, pegue el token en **Authentication**.
+
+| Usuario demo | Contraseña | Rol | Puede |
+|---|---|---|---|
+| `reader` | `Reader#2026` | Consulta (`Reader`) | Consultar autorizaciones y catálogos |
+| `operator` | `Operator#2026` | Operador (`Operator`) | Además registrar y modificar |
+| `supervisor` | `Supervisor#2026` | Supervisor (`Supervisor`) | Además desactivar |
+
+- Los usuarios demo existen solo en `Development` (`appsettings.Development.json`) y sus contraseñas se guardan como hash PBKDF2 (ASP.NET Core Identity). En producción los usuarios vendrían de un proveedor de identidad (Entra ID, Keycloak) y la API solo validaría sus tokens.
+- La clave de firma (`Jwt:SigningKey`) es un secreto: la genera `./scripts/set-dev-secrets.ps1` en user-secrets y nunca está en el repositorio. Sin ella la API no arranca.
+- **Límite de solicitudes**: 5 solicitudes de token por minuto por IP, para frenar intentos de adivinar contraseñas, y 300 por minuto por usuario para el resto de la API. Al superarlo responde `429` con `Retry-After`. Los valores se cambian en la sección `RateLimiting` de la configuración.
+- La auditoría (`createdBy`, `modifiedBy`) registra el usuario del token.
+
 **Errores**: siempre `application/problem+json` (RFC 9457) con un `code` estable y el `traceId`.
 
 | Código HTTP | Cuándo | `code` de ejemplo |
@@ -62,6 +84,9 @@ o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
 | 412 | La versión enviada en `If-Match` está desactualizada | `CONCURRENCY_CONFLICT` |
 | 422 | Regla de negocio o referencia inexistente | `INACTIVE_AFFILIATE`, `SERVICE_NOT_ALLOWED`, `AFFILIATE_NOT_FOUND`, `IDEMPOTENCY_KEY_REUSED` |
 | 428 | Falta `If-Match` al modificar | `PRECONDITION_REQUIRED` |
+| 401 | Sin token, token inválido o credenciales incorrectas | `UNAUTHORIZED`, `INVALID_CREDENTIALS` |
+| 403 | El rol no permite la operación | `FORBIDDEN` |
+| 429 | Se superó el límite de solicitudes | `TOO_MANY_REQUESTS` |
 
 ## Base de datos
 

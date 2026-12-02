@@ -1,5 +1,6 @@
 using Asp.Versioning;
 using HealthAuthorizations.Api.Contracts;
+using HealthAuthorizations.Api.Security;
 using HealthAuthorizations.Application.Authorizations.ChangeStatus;
 using HealthAuthorizations.Application.Authorizations.Common;
 using HealthAuthorizations.Application.Authorizations.Create;
@@ -8,6 +9,7 @@ using HealthAuthorizations.Application.Authorizations.List;
 using HealthAuthorizations.Application.Authorizations.Update;
 using HealthAuthorizations.Application.Common.Pagination;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -17,6 +19,10 @@ namespace HealthAuthorizations.Api.Controllers;
 [ApiVersion(1.0)]
 [Route("api/v{version:apiVersion}/authorizations")]
 [Tags("Autorizaciones")]
+[Authorize(Policy = Policies.Read)]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests, "application/problem+json")]
 public sealed class AuthorizationsController(ISender sender) : ApiControllerBase(sender)
 {
     public const string IdempotencyKeyHeader = "Idempotency-Key";
@@ -79,6 +85,7 @@ public sealed class AuthorizationsController(ISender sender) : ApiControllerBase
     /// <param name="idempotencyKey">Clave única por operación (por ejemplo, un GUID) para reintentos seguros.</param>
     /// <param name="cancellationToken">Cancelación de la solicitud.</param>
     [HttpPost]
+    [Authorize(Policy = Policies.Write)]
     [ProducesResponseType<AuthorizationDetailDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<AuthorizationDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -117,6 +124,7 @@ public sealed class AuthorizationsController(ISender sender) : ApiControllerBase
     /// <summary>Modificar una autorización activa</summary>
     /// <remarks>Requiere <c>If-Match</c> con el <c>ETag</c> vigente; si otro usuario la modificó responde <c>412</c>.</remarks>
     [HttpPut("{id:long}")]
+    [Authorize(Policy = Policies.Write)]
     [ProducesResponseType<AuthorizationDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
@@ -156,6 +164,7 @@ public sealed class AuthorizationsController(ISender sender) : ApiControllerBase
     /// Requiere <c>If-Match</c> con el <c>ETag</c> vigente.
     /// </remarks>
     [HttpPatch("{id:long}/status")]
+    [Authorize(Policy = Policies.ChangeStatus)]
     [ProducesResponseType<AuthorizationDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]

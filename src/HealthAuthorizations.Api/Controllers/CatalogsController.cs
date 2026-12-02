@@ -1,8 +1,10 @@
 using Asp.Versioning;
 using HealthAuthorizations.Api.Contracts;
+using HealthAuthorizations.Api.Security;
 using HealthAuthorizations.Application.Catalogs;
 using HealthAuthorizations.Application.Common.Pagination;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,6 +14,10 @@ namespace HealthAuthorizations.Api.Controllers;
 [ApiVersion(1.0)]
 [Route("api/v{version:apiVersion}")]
 [Tags("Catálogos")]
+[Authorize(Policy = Policies.Read)]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests, "application/problem+json")]
 public sealed class CatalogsController(ISender sender) : ApiControllerBase(sender)
 {
     /// <summary>Tipos de servicio</summary>

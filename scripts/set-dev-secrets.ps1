@@ -20,3 +20,16 @@ $connectionString = "Server=localhost,$port;Database=HealthAuthorizations;User I
 
 dotnet user-secrets set 'ConnectionStrings:Default' $connectionString --project (Join-Path $root 'src/HealthAuthorizations.Api') | Out-Null
 Write-Host "Cadena de conexión guardada en user-secrets (proyecto HealthAuthorizations.Api)."
+
+# JWT signing key: random 256-bit value, generated only once so issued tokens stay valid across runs.
+$apiProject = Join-Path $root 'src/HealthAuthorizations.Api'
+$existing = dotnet user-secrets list --project $apiProject | Select-String '^Jwt:SigningKey\s*='
+if (-not $existing) {
+    $bytes = New-Object byte[] 48
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    dotnet user-secrets set 'Jwt:SigningKey' ([Convert]::ToBase64String($bytes)) --project $apiProject | Out-Null
+    Write-Host "Clave de firma JWT generada en user-secrets."
+}
+else {
+    Write-Host "La clave de firma JWT ya existe en user-secrets."
+}

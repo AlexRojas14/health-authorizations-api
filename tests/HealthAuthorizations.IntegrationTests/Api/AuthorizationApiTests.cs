@@ -8,10 +8,21 @@ using System.Text.Json.Nodes;
 namespace HealthAuthorizations.IntegrationTests.Api;
 
 /// <summary>HTTP contract: status codes, headers and problem details of the endpoints.</summary>
-public class AuthorizationApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
+public class AuthorizationApiTests(ApiFactory factory) : IClassFixture<ApiFactory>, IAsyncLifetime
 {
     private const string BaseUrl = "/api/v1/authorizations";
-    private readonly HttpClient _client = factory.CreateClient();
+    private HttpClient _client = null!;
+
+    /// <summary>The supervisor can perform every operation; permissions are covered in SecurityApiTests.</summary>
+    public async ValueTask InitializeAsync() =>
+        _client = await factory.CreateClientAsAsync(ApiFactory.SupervisorUser);
+
+    public ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        GC.SuppressFinalize(this);
+        return ValueTask.CompletedTask;
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

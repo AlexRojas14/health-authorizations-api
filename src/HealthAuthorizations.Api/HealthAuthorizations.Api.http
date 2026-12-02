@@ -1,5 +1,5 @@
 ### Health Authorizations API - requests de ejemplo
-### Ejecute en orden: "create" guarda el id y el ETag que usan las siguientes.
+### Ejecute en orden: "login" obtiene el token y "create" guarda el id y el ETag que usan las siguientes.
 
 @baseUrl = http://localhost:5080
 @api = {{baseUrl}}/api/v1
@@ -7,21 +7,39 @@
 ### Documento OpenAPI (la UI de Scalar está en {{baseUrl}}/scalar/v1)
 GET {{baseUrl}}/openapi/v1.json
 
+### Obtener token (usuarios demo: reader, operator, supervisor; ver README)
+# @name login
+POST {{api}}/auth/token
+Content-Type: application/json
+
+{
+  "userName": "supervisor",
+  "password": "Supervisor#2026"
+}
+
+###
+@token = {{login.response.body.$.accessToken}}
+
 ### Catálogos
 GET {{api}}/service-types?onlyActive=true
+Authorization: Bearer {{token}}
 
 ###
 GET {{api}}/providers?providerTypeId=3&onlyActive=true
+Authorization: Bearer {{token}}
 
 ###
 GET {{api}}/affiliates?search=AF&page=1&pageSize=10
+Authorization: Bearer {{token}}
 
 ###
 GET {{api}}/cost-sharing-policies
+Authorization: Bearer {{token}}
 
 ### Registrar una autorización (repetirla con la misma Idempotency-Key devuelve la original)
 # @name create
 POST {{api}}/authorizations
+Authorization: Bearer {{token}}
 Content-Type: application/json
 Idempotency-Key: demo-0001
 
@@ -39,16 +57,20 @@ Idempotency-Key: demo-0001
 
 ### Detalle (devuelve el ETag)
 GET {{api}}/authorizations/{{create.response.body.$.id}}
+Authorization: Bearer {{token}}
 
 ### Listado: más recientes primero; para la siguiente página use ?cursor=<nextCursor>
 GET {{api}}/authorizations?status=Active&pageSize=20
+Authorization: Bearer {{token}}
 
 ### Listado filtrado
 GET {{api}}/authorizations?affiliateId=1&dateFrom=2026-01-01&dateTo=2026-12-31
+Authorization: Bearer {{token}}
 
 ### Modificar (requiere If-Match con el ETag; sin él responde 428, desactualizado 412)
 # @name update
 PUT {{api}}/authorizations/{{create.response.body.$.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 If-Match: {{create.response.headers.ETag}}
 
@@ -64,6 +86,7 @@ If-Match: {{create.response.headers.ETag}}
 
 ### Desactivar (se conserva para el historial)
 PATCH {{api}}/authorizations/{{create.response.body.$.id}}/status
+Authorization: Bearer {{token}}
 Content-Type: application/json
 If-Match: {{update.response.headers.ETag}}
 
@@ -74,6 +97,7 @@ If-Match: {{update.response.headers.ETag}}
 
 ### Error de validación (400 con detalle por campo)
 POST {{api}}/authorizations
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -85,6 +109,7 @@ Content-Type: application/json
 
 ### Regla de negocio (422): afiliado inactivo
 POST {{api}}/authorizations
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
