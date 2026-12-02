@@ -1,5 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\HealthAuthorizations.Application\HealthAuthorizations.Application.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HealthAuthorizations.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

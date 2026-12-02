@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Only the EF Core abstractions (DbSet, async LINQ); no database provider -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\HealthAuthorizations.Domain\HealthAuthorizations.Domain.csproj" />
   </ItemGroup>
+
 </Project>

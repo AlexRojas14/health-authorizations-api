@@ -6,6 +6,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <!-- Needed by the dotnet-ef tool at design time only -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>
@@ -13,7 +18,7 @@
     <ProjectReference Include="..\HealthAuthorizations.Infrastructure\HealthAuthorizations.Infrastructure.csproj" />
   </ItemGroup>
 
-  <!-- Permite que los tests de integración usen la clase Program -->
+  <!-- Lets the integration tests use the Program class -->
   <ItemGroup>
     <InternalsVisibleTo Include="HealthAuthorizations.IntegrationTests" />
   </ItemGroup>

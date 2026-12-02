@@ -9,22 +9,43 @@ API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizacio
 - .NET SDK 10 (fijado en `global.json`)
 - Docker Desktop (backend WSL 2)
 
-## Levantar dependencias
+## Desarrollo local
 
-```bash
-cp .env.example .env        # ajustar la contraseña de SQL Server
-docker compose up -d --wait
+```powershell
+Copy-Item .env.example .env              # ajustar la contraseña de SQL Server
+docker compose up -d --wait              # SQL Server en localhost:14333
+dotnet tool restore                      # instala dotnet-ef (manifiesto local)
+./scripts/set-dev-secrets.ps1            # guarda la cadena de conexión en user-secrets
+dotnet run --project src/HealthAuthorizations.Api
 ```
+
+En `Development` la API aplica las migraciones al arrancar (`Database:ApplyMigrationsOnStartup`), incluidos los catálogos iniciales.
 
 | Servicio   | Puerto local |
 |------------|--------------|
+| API        | 5080         |
 | SQL Server | 14333        |
+
+## Base de datos
+
+- **Migraciones EF Core**: `src/HealthAuthorizations.Infrastructure/Persistence/Migrations`.
+- **Script SQL idempotente** (para aplicar sin .NET): [`scripts/database/migrations.sql`](scripts/database/migrations.sql).
+- **Datos iniciales**: 6 tipos de servicio, 4 tipos de prestador con sus servicios permitidos, 10 prestadores, 3 intermediarios, 5 contratantes, 20 afiliados y la política 70/30. Incluye un prestador y un afiliado **inactivos** para probar esas reglas.
+- **Carga masiva** para pruebas de rendimiento: `./scripts/database/seed-bulk.ps1 -Total 200000`. Ver [línea base de rendimiento](docs/performance-baseline.md).
+
+Nueva migración:
+
+```powershell
+dotnet ef migrations add <Nombre> --project src/HealthAuthorizations.Infrastructure --startup-project src/HealthAuthorizations.Api --output-dir Persistence/Migrations
+```
 
 ## Ejecutar pruebas
 
-```bash
+```powershell
 dotnet test
 ```
+
+Las pruebas de integración levantan su propio SQL Server con Testcontainers (requiere Docker). Con poca RAM conviene detener antes el SQL Server de desarrollo: `docker compose stop`.
 
 ## Estructura
 
