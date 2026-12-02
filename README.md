@@ -1,8 +1,38 @@
 # Health Authorizations API
 
-API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizaciones de servicios de salud, con distribución de montos entre la ARS y el afiliado.
+API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizaciones de servicios de salud, con distribución de montos entre la ARS (70 %) y el afiliado (30 %).
 
-> 🚧 En construcción. Las instrucciones completas se agregarán al finalizar el proyecto.
+**Lo principal:**
+
+- **Dominio**: reglas en un agregado probado sin base de datos. Política de distribución configurable con vigencia, sin centavos perdidos.
+- **Consistencia**: concurrencia optimista (`ETag`/`If-Match`), idempotencia en el registro y una sola transacción por operación.
+- **Eventos**: RabbitMQ con outbox transaccional. Ningún evento se pierde, aunque el broker esté caído.
+- **Seguridad**: JWT con tres roles y límites de solicitudes.
+- **Observabilidad**: OpenTelemetry con una sola traza de la solicitud al consumidor.
+- **Entrega**: 96 % de cobertura con SQL Server y RabbitMQ reales (Testcontainers). Pipeline en Azure DevOps con escaneo de vulnerabilidades y SBOM. Despliegue GitOps con Argo CD.
+
+## Inicio rápido
+
+Con Docker y el SDK de .NET. Sin el SDK, omita `set-dev-secrets.ps1` y escriba en `.env` un `JWT_SIGNING_KEY` de 32 caracteres o más:
+
+```powershell
+Copy-Item .env.example .env                           # ajustar contraseñas
+./scripts/set-dev-secrets.ps1                         # genera la clave JWT en .env
+docker compose --profile app up -d --build --wait
+./scripts/demo.ps1                                    # recorre los escenarios principales y verifica cada respuesta
+```
+
+Después se puede probar en http://localhost:8080/scalar con el usuario `supervisor` y la contraseña `Supervisor#2026`.
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [Arquitectura](docs/arquitectura.md) | Diagramas de contexto, capas, secuencia, modelo de datos y despliegue |
+| [Decisiones (ADR)](docs/adr/README.md) | 13 decisiones con sus alternativas y consecuencias |
+| [Guion de la demostración](docs/guion-demo.md) | Recorrido, dónde tocar ante cambios típicos y preguntas probables |
+| [Línea base de rendimiento](docs/performance-baseline.md) | Consultas con 200 000 autorizaciones |
+| [Repositorio GitOps](https://github.com/AlexRojas14/health-authorizations-gitops) | Manifiestos de Kubernetes y aplicaciones de Argo CD |
 
 ## Requisitos
 
@@ -62,7 +92,7 @@ Orden de arranque: SQL Server sano → `migrations` aplica las migraciones y ter
 - Las migraciones son un *bundle* de EF Core: un ejecutable que las aplica sin SDK. Pensado para un Job de Kubernetes antes del despliegue.
 - En compose cada contenedor es de solo lectura, sin capacidades de Linux (`cap_drop: ALL`), sin escalada de privilegios y con límites de memoria.
 
-**Configuración y secretos**: el entorno `Docker` (`appsettings.Docker.json`) solo apunta a los servicios de la red de compose y define los usuarios de demostración. Las contraseñas y la clave JWT salen del `.env`, que no se versiona, y llegan como variables de entorno; no quedan dentro de ninguna imagen. En local la API usa `sa` para simplificar; en Kubernetes usará un login propio con permisos mínimos.
+**Configuración y secretos**: el entorno `Docker` (`appsettings.Docker.json`) solo apunta a los servicios de la red de compose y define los usuarios de demostración. Las contraseñas y la clave JWT salen del `.env`, que no se versiona, y llegan como variables de entorno; no quedan dentro de ninguna imagen. En local la API usa `sa` para simplificar; en Kubernetes usa un login propio con permisos mínimos ([repositorio GitOps](https://github.com/AlexRojas14/health-authorizations-gitops)).
 
 ## API
 
@@ -99,7 +129,7 @@ Se envía como `Authorization: Bearer <token>`. En Scalar, pegue el token en **A
 | `operator` | `Operator#2026` | Operador (`Operator`) | Además registrar y modificar |
 | `supervisor` | `Supervisor#2026` | Supervisor (`Supervisor`) | Además desactivar |
 
-- Los usuarios demo existen solo en `Development` (`appsettings.Development.json`) y sus contraseñas se guardan como hash PBKDF2 (ASP.NET Core Identity). En producción los usuarios vendrían de un proveedor de identidad (Entra ID, Keycloak) y la API solo validaría sus tokens.
+- Los usuarios demo existen solo en `Development` y `Docker` (`appsettings.Development.json`, `appsettings.Docker.json`) y sus contraseñas se guardan como hash PBKDF2 (ASP.NET Core Identity). En producción los usuarios vendrían de un proveedor de identidad (Entra ID, Keycloak) y la API solo validaría sus tokens.
 - La clave de firma (`Jwt:SigningKey`) es un secreto: la genera `./scripts/set-dev-secrets.ps1` en user-secrets y nunca está en el repositorio. Sin ella la API no arranca.
 - **Límite de solicitudes**: 5 solicitudes de token por minuto por IP, para frenar intentos de adivinar contraseñas, y 300 por minuto por usuario para el resto de la API. Al superarlo responde `429` con `Retry-After`. Los valores se cambian en la sección `RateLimiting` de la configuración.
 - La auditoría (`createdBy`, `modifiedBy`) registra el usuario del token.
@@ -284,9 +314,16 @@ src/
 samples/
   HealthAuthorizations.EventsConsumer  Consumidor de ejemplo de los eventos
 tests/
-  HealthAuthorizations.UnitTests
-  HealthAuthorizations.IntegrationTests
-  HealthAuthorizations.ArchitectureTests
+  HealthAuthorizations.UnitTests          Dominio y casos de uso, sin dependencias externas
+  HealthAuthorizations.IntegrationTests   API, persistencia y mensajería con SQL Server y RabbitMQ reales
+  HealthAuthorizations.ArchitectureTests  Reglas de dependencias entre capas
+scripts/
+  demo.ps1                             Recorrido de la API para la demostración (y prueba de humo)
+  set-dev-secrets.ps1                  Secretos locales (user-secrets y .env)
+  database/                            Script SQL idempotente y carga masiva
+  quality/                             Cobertura, Sonar y escaneo de vulnerabilidades
+docs/
+  arquitectura.md, adr/, guion-demo.md, performance-baseline.md
 ```
 
 ## Glosario (español → código)
