@@ -36,6 +36,34 @@ dotnet user-secrets set "LuckyPennySoftware:LicenseKey" "<clave>" --project src/
 
 o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
 
+## Ejecutar todo con Docker
+
+Levanta la API, las migraciones, el consumidor de eventos y sus dependencias. No hace falta tener .NET instalado.
+
+```powershell
+Copy-Item .env.example .env              # ajustar contraseñas
+./scripts/set-dev-secrets.ps1            # genera JWT_SIGNING_KEY en .env (o escríbala a mano: 32+ caracteres)
+docker compose --profile app up -d --build --wait
+```
+
+| Servicio | URL |
+|---|---|
+| API y documentación (Scalar) | http://localhost:8080/scalar |
+| Aspire Dashboard | http://localhost:18888 |
+| Consola de RabbitMQ | http://localhost:15672 |
+
+Orden de arranque: SQL Server sano → `migrations` aplica las migraciones y termina → arranca la API. Si las migraciones fallan, la API no arranca con un esquema desactualizado. Los usuarios de demostración son los mismos de la sección [Seguridad](#seguridad).
+
+**Imágenes** (un solo `Dockerfile` con tres destinos: `api`, `migrations`, `consumer`):
+
+- Compilación en varias etapas: la imagen final no lleva SDK, código fuente ni herramientas. La restauración de paquetes va en su propia capa y solo se repite si cambia un `.csproj`.
+- Base Ubuntu *chiseled*: sin shell, sin gestor de paquetes y con un usuario sin privilegios (uid 1654). La variante `extra` incluye ICU, necesario para SqlClient y los mensajes en español.
+- Versiones fijadas (`sdk:10.0.404`, `aspnet:10.0.15`), para que una compilación de hoy y una de dentro de un mes produzcan lo mismo.
+- Las migraciones son un *bundle* de EF Core: un ejecutable que las aplica sin SDK. Pensado para un Job de Kubernetes antes del despliegue.
+- En compose cada contenedor es de solo lectura, sin capacidades de Linux (`cap_drop: ALL`), sin escalada de privilegios y con límites de memoria.
+
+**Configuración y secretos**: el entorno `Docker` (`appsettings.Docker.json`) solo apunta a los servicios de la red de compose y define los usuarios de demostración. Las contraseñas y la clave JWT salen del `.env`, que no se versiona, y llegan como variables de entorno; no quedan dentro de ninguna imagen. En local la API usa `sa` para simplificar; en Kubernetes usará un login propio con permisos mínimos.
+
 ## API
 
 - **Documentación interactiva (Scalar)**: <http://localhost:5080/scalar/v1> (la raíz `/` redirige ahí).

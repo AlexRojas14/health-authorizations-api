@@ -1,0 +1,19 @@
+# Only what the image needs; secrets and local build output never enter the build context.
+**/bin/
+**/obj/
+**/TestResults/
+**/.vs/
+**/.vscode/
+**/*.user
+**/node_modules/
+.git/
+.env
+**/secrets.json
+**/appsettings.*.local.json
+tests/
+docs/
+scripts/
+*.md
+docker-compose*.yml
+Dockerfile
+.dockerignore

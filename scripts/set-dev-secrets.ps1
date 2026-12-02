@@ -47,3 +47,20 @@ if ($values['RABBITMQ_PASSWORD']) {
     dotnet user-secrets set 'RabbitMq:Password' $values['RABBITMQ_PASSWORD'] --project $consumerProject | Out-Null
     Write-Host "Credenciales de RabbitMQ guardadas en user-secrets."
 }
+
+# JWT signing key for the containers (docker compose --profile app), stored in .env when missing.
+if (-not $values['JWT_SIGNING_KEY']) {
+    $bytes = New-Object byte[] 48
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $key = [Convert]::ToBase64String($bytes)
+    $lines = @(Get-Content $envFile)
+    if ($lines -match '^\s*JWT_SIGNING_KEY\s*=') {
+        $lines = $lines -replace '^\s*JWT_SIGNING_KEY\s*=.*$', "JWT_SIGNING_KEY=$key"
+    }
+    else {
+        $lines += "JWT_SIGNING_KEY=$key"
+    }
+    # Without BOM, so docker compose reads the first variable correctly.
+    [System.IO.File]::WriteAllLines($envFile, [string[]]$lines)
+    Write-Host "Clave JWT de los contenedores generada en .env."
+}
