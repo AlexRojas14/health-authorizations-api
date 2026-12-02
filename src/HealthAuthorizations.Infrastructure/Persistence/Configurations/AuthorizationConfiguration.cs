@@ -1,3 +1,4 @@
+using HealthAuthorizations.Application.Common.Concurrency;
 using HealthAuthorizations.Domain.Authorizations;
 using HealthAuthorizations.Domain.Catalogs;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +8,6 @@ namespace HealthAuthorizations.Infrastructure.Persistence.Configurations;
 
 internal sealed class AuthorizationConfiguration : IEntityTypeConfiguration<Authorization>
 {
-    public const string RowVersion = "RowVersion";
-
     public void Configure(EntityTypeBuilder<Authorization> builder)
     {
         builder.ToTable("Authorizations", table =>
@@ -36,7 +35,7 @@ internal sealed class AuthorizationConfiguration : IEntityTypeConfiguration<Auth
         builder.Property(a => a.ModifiedBy).HasMaxLength(100);
 
         // Optimistic concurrency: exposed to clients as the ETag.
-        builder.Property<byte[]>(RowVersion).IsRowVersion();
+        builder.Property<byte[]>(ConcurrencyToken.PropertyName).IsRowVersion();
 
         builder.Ignore(a => a.DomainEvents);
 

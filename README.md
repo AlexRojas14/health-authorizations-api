@@ -26,6 +26,14 @@ En `Development` la API aplica las migraciones al arrancar (`Database:ApplyMigra
 | API        | 5080         |
 | SQL Server | 14333        |
 
+**Licencia de MediatR y AutoMapper** (edición Community, gratuita): sin clave ambas funcionan y solo registran una advertencia. Para configurarla:
+
+```powershell
+dotnet user-secrets set "LuckyPennySoftware:LicenseKey" "<clave>" --project src/HealthAuthorizations.Api
+```
+
+o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
+
 ## Base de datos
 
 - **Migraciones EF Core**: `src/HealthAuthorizations.Infrastructure/Persistence/Migrations`.

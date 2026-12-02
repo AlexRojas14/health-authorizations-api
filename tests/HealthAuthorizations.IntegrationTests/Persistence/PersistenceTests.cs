@@ -1,7 +1,7 @@
+using HealthAuthorizations.Application.Common.Exceptions;
 using HealthAuthorizations.Domain.Authorizations;
 using HealthAuthorizations.Domain.CostSharing;
 using HealthAuthorizations.Infrastructure.Persistence;
-using HealthAuthorizations.Infrastructure.Persistence.Configurations;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -70,7 +70,7 @@ public class PersistenceTests(SqlServerFixture fixture)
         stored.CreatedBy.ShouldBe(SqlServerFixture.TestUser);
         stored.CreatedAt.ShouldNotBe(default);
         stored.ModifiedAt.ShouldBeNull();
-        readDb.Entry(stored).Property<byte[]>(AuthorizationConfiguration.RowVersion).CurrentValue.ShouldNotBeEmpty();
+        readDb.GetConcurrencyToken(stored).Length.ShouldBe(8);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class PersistenceTests(SqlServerFixture fixture)
         var data = await DataAsync(second, [new RequestedService(ConsultationId, "Consulta", 10m)]);
         copyB.Update(data, await ResolverAsync(second), DateTimeOffset.UtcNow);
 
-        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync(Ct));
+        await Should.ThrowAsync<ConcurrencyConflictException>(() => second.SaveChangesAsync(Ct));
     }
 
     [Fact]
@@ -144,8 +144,8 @@ public class PersistenceTests(SqlServerFixture fixture)
         await using var duplicateDb = fixture.CreateDbContext();
         duplicateDb.Authorizations.Add(await NewAuthorizationAsync(duplicateDb, idempotencyKey: key));
 
-        var ex = await Should.ThrowAsync<DbUpdateException>(() => duplicateDb.SaveChangesAsync(Ct));
-        ex.InnerException.ShouldBeOfType<SqlException>().Number.ShouldBe(2601);
+        var ex = await Should.ThrowAsync<UniqueConstraintViolationException>(() => duplicateDb.SaveChangesAsync(Ct));
+        ex.InnerException.ShouldBeOfType<DbUpdateException>().InnerException.ShouldBeOfType<SqlException>().Number.ShouldBe(2601);
     }
 
     [Theory]

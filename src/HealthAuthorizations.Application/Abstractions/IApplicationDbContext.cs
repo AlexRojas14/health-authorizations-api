@@ -28,5 +28,15 @@ public interface IApplicationDbContext
 
     DbSet<CostSharingPolicy> CostSharingPolicies { get; }
 
+    /// <summary>
+    /// Row version of a tracked entity as loaded from the database. Saving it
+    /// fails with a concurrency conflict if the stored row changed after loading.
+    /// </summary>
+    byte[] GetConcurrencyToken(object entity);
+
+    /// <summary>
+    /// Persists the changes atomically. Throws <c>ConcurrencyConflictException</c>
+    /// or <c>UniqueConstraintViolationException</c> instead of provider-specific errors.
+    /// </summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

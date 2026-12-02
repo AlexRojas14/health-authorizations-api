@@ -1,9 +1,12 @@
 using HealthAuthorizations.Application.Abstractions;
+using HealthAuthorizations.Application.Common.Concurrency;
+using HealthAuthorizations.Application.Common.Exceptions;
 using HealthAuthorizations.Domain.Authorizations;
 using HealthAuthorizations.Domain.Catalogs;
 using HealthAuthorizations.Domain.CostSharing;
 using HealthAuthorizations.Domain.ValueObjects;
 using HealthAuthorizations.Infrastructure.Persistence.Converters;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace HealthAuthorizations.Infrastructure.Persistence;
@@ -28,6 +31,26 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
 
     public DbSet<CostSharingPolicy> CostSharingPolicies => Set<CostSharingPolicy>();
+
+    public byte[] GetConcurrencyToken(object entity) =>
+        Entry(entity).Property(ConcurrencyToken.PropertyName).OriginalValue as byte[] ?? [];
+
+    /// <summary>Translates provider errors into application exceptions so the use cases stay database-agnostic.</summary>
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConcurrencyConflictException(ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sqlException)
+        {
+            throw new UniqueConstraintViolationException(sqlException.Message, ex);
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
