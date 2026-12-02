@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>autorizaciones-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Autorizaciones.Application\Autorizaciones.Application.csproj" />
+    <ProjectReference Include="..\Autorizaciones.Infrastructure\Autorizaciones.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- Permite que los tests de integración usen la clase Program -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Autorizaciones.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

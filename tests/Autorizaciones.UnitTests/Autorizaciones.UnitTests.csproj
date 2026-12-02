@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Autorizaciones.Domain\Autorizaciones.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Autorizaciones.Application\Autorizaciones.Application.csproj" />
+  </ItemGroup>
+
+</Project>
