@@ -1,3 +1,4 @@
+using HealthAuthorizations.Infrastructure.Diagnostics;
 using HealthAuthorizations.Infrastructure.Messaging.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +25,8 @@ internal static class MessagingSetup
                 "Messaging:RabbitMq:Password is required when messaging is enabled.")
             .ValidateOnStart();
 
+        services.AddMetrics();
+        services.TryAddSingleton<OutboxMetrics>();
         services.TryAddSingleton<IEventPublisher, RabbitMqEventPublisher>();
         services.AddSingleton<OutboxProcessor>();
 

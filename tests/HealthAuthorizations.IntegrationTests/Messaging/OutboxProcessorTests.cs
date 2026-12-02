@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using HealthAuthorizations.Application.Abstractions;
 using HealthAuthorizations.Infrastructure;
+using HealthAuthorizations.Infrastructure.Diagnostics;
 using HealthAuthorizations.Infrastructure.Messaging;
 using HealthAuthorizations.Infrastructure.Messaging.Outbox;
 using HealthAuthorizations.IntegrationTests.Persistence;
@@ -92,6 +95,57 @@ public sealed class OutboxProcessorTests(SqlServerFixture fixture) : IAsyncDispo
         messages.ShouldAllBe(m => _publisher.CountOf(m.Id) == 1);
     }
 
+    [Fact]
+    public async Task Publish_ContinuesTheTraceOfTheRequestThatCausedIt()
+    {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == HealthAuthorizationsTelemetry.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var requestTraceId = ActivityTraceId.CreateRandom();
+        var message = (await InsertAsync(1, $"00-{requestTraceId}-{ActivitySpanId.CreateRandom()}-01"))[0];
+
+        await ProcessAsync();
+
+        _publisher.TraceOf(message.Id).ShouldBe(requestTraceId.ToString());
+    }
+
+    [Fact]
+    public async Task Metrics_CountPublishedAndFailedMessagesAndTheirLag()
+    {
+        await InsertAsync(2);
+        var failing = (await InsertAsync(1))[0];
+        _publisher.FailFor(failing.Id);
+
+        // Only the meters of this test's container: other tests publish at the same time.
+        var meterFactory = Services.GetRequiredService<IMeterFactory>();
+        var counters = new ConcurrentDictionary<string, long>();
+        var lags = new ConcurrentBag<double>();
+        using var meterListener = new MeterListener
+        {
+            InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Scope == meterFactory)
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        meterListener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+            counters.AddOrUpdate(instrument.Name, value, (_, total) => total + value));
+        meterListener.SetMeasurementEventCallback<double>((_, value, _, _) => lags.Add(value));
+        meterListener.Start();
+
+        await ProcessAsync();
+
+        counters.GetValueOrDefault("health_authorizations.outbox.published").ShouldBeGreaterThanOrEqualTo(2);
+        counters.GetValueOrDefault("health_authorizations.outbox.publish_failures").ShouldBe(1);
+        lags.Count.ShouldBeGreaterThanOrEqualTo(2);
+        lags.ShouldAllBe(lag => lag >= 0);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_services is not null)
@@ -122,7 +176,7 @@ public sealed class OutboxProcessorTests(SqlServerFixture fixture) : IAsyncDispo
         return services.BuildServiceProvider();
     }
 
-    private async Task<List<OutboxMessage>> InsertAsync(int count)
+    private async Task<List<OutboxMessage>> InsertAsync(int count, string? traceParent = null)
     {
         var now = DateTimeOffset.UtcNow;
         var messages = Enumerable.Range(0, count)
@@ -133,6 +187,7 @@ public sealed class OutboxProcessorTests(SqlServerFixture fixture) : IAsyncDispo
                 Payload = "{}",
                 OccurredAt = now.AddMilliseconds(i),
                 NextAttemptAt = now.AddSeconds(-1),
+                TraceParent = traceParent,
             })
             .ToList();
 
@@ -166,6 +221,10 @@ public sealed class OutboxProcessorTests(SqlServerFixture fixture) : IAsyncDispo
     {
         private readonly ConcurrentDictionary<Guid, int> _published = new();
         private readonly ConcurrentDictionary<Guid, bool> _failing = new();
+        private readonly ConcurrentDictionary<Guid, string?> _traces = new();
+
+        /// <summary>Trace id that was current while the message was being published.</summary>
+        public string? TraceOf(Guid id) => _traces.GetValueOrDefault(id);
 
         public int CountOf(Guid id) => _published.GetValueOrDefault(id);
 
@@ -180,6 +239,7 @@ public sealed class OutboxProcessorTests(SqlServerFixture fixture) : IAsyncDispo
                 throw new InvalidOperationException("broker unavailable");
             }
 
+            _traces[message.Id] = Activity.Current?.TraceId.ToString();
             _published.AddOrUpdate(message.Id, 1, (_, count) => count + 1);
             return Task.CompletedTask;
         }

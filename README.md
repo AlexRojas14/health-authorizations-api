@@ -13,7 +13,7 @@ API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizacio
 
 ```powershell
 Copy-Item .env.example .env              # ajustar las contraseñas de SQL Server y RabbitMQ
-docker compose up -d --wait              # SQL Server (14333) y RabbitMQ (5672, consola 15672)
+docker compose up -d --wait              # SQL Server, RabbitMQ y Aspire Dashboard
 dotnet tool restore                      # instala dotnet-ef (manifiesto local)
 ./scripts/set-dev-secrets.ps1            # guarda conexión, clave JWT y credenciales de RabbitMQ en user-secrets
 dotnet run --project src/HealthAuthorizations.Api
@@ -26,6 +26,7 @@ En `Development` la API aplica las migraciones al arrancar (`Database:ApplyMigra
 | API        | 5080         |
 | SQL Server | 14333        |
 | RabbitMQ   | 5672 (consola: 15672) |
+| Aspire Dashboard | 18888 (OTLP: 4317) |
 
 **Licencia de MediatR y AutoMapper** (edición Community, gratuita): sin clave ambas funcionan y solo registran una advertencia. Para configurarla:
 
@@ -134,6 +135,23 @@ dotnet run --project samples/HealthAuthorizations.EventsConsumer
 ```
 
 La publicación se activa con `Messaging:Enabled` (activa en `Development`). La consola de RabbitMQ está en http://localhost:15672, con el usuario y la contraseña del `.env`.
+
+### Observabilidad
+
+Logs, trazas y métricas con OpenTelemetry. Se exportan por OTLP, así que el mismo código funciona con el Aspire Dashboard en local y con Azure Monitor, Grafana o Jaeger en un clúster; solo cambia la configuración.
+
+- **Logs estructurados (Serilog).** En consola salen en JSON fuera de `Development`, listos para cualquier recolector, y en texto legible en `Development`. Cada entrada lleva `CorrelationId`, `TraceId` y `SpanId`. Cada solicitud deja una sola línea de resumen: método, ruta, estado, duración, usuario y correlation id. La query string no se registra porque puede llevar datos personales (por ejemplo, búsquedas de afiliados). Los health checks solo se registran cuando fallan.
+- **Trazas distribuidas.** Una sola traza une la solicitud HTTP, sus consultas SQL, la publicación desde el outbox, el envío a RabbitMQ y el procesamiento en el consumidor. El outbox guarda el contexto W3C (`traceparent`) de la solicitud y el mensaje lo lleva en sus headers. Las consultas SQL se registran sin los valores de sus parámetros. Se excluyen las sondas `/health` y la consulta periódica del outbox, que llenarían el panel de trazas vacías.
+- **Métricas.** Incluye las de ASP.NET Core, Kestrel, EF Core, SqlClient, HttpClient y runtime, más las del negocio:
+
+| Métrica | Qué mide |
+|---|---|
+| `health_authorizations.events.recorded` | Eventos registrados por tipo, contados solo si la transacción se confirmó |
+| `health_authorizations.outbox.published` | Mensajes confirmados por RabbitMQ |
+| `health_authorizations.outbox.publish_failures` | Intentos fallidos, que se reintentan |
+| `health_authorizations.outbox.publish_lag` | Segundos desde el cambio hasta que el evento quedó publicado |
+
+**Aspire Dashboard**: http://localhost:18888, con `docker compose up -d`. En `Development` la API y el consumidor ya envían a `http://localhost:4317` (`Observability:OtlpEndpoint`). En otro entorno basta la variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT`. Sin endpoint configurado no se exporta nada. El dashboard local no pide login y solo escucha en `127.0.0.1`.
 
 ## Base de datos
 

@@ -627,3 +627,24 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202174331_AddOutboxTraceParent'
+)
+BEGIN
+    ALTER TABLE [OutboxMessages] ADD [TraceParent] varchar(64) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261202174331_AddOutboxTraceParent'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261202174331_AddOutboxTraceParent', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

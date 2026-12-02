@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using HealthAuthorizations.Application.Authorizations.ChangeStatus;
 using HealthAuthorizations.Application.Authorizations.Update;
@@ -32,6 +33,17 @@ public class OutboxTests(SqlServerFixture fixture) : UseCaseTestBase(fixture)
         payload["data"]!["authorizationId"]!.GetValue<long>().ShouldBe(created.Id);
         payload["data"]!["number"]!.GetValue<string>().ShouldBe(created.Number);
         payload["data"]!["totalInsurerAmount"]!.GetValue<decimal>().ShouldBe(created.TotalInsurerAmount);
+    }
+
+    [Fact]
+    public async Task Create_StoresTheTraceContextOfTheRequest()
+    {
+        using var request = new Activity("POST /authorizations").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+        await CreateAsync();
+
+        (await OutboxMessagesAsync()).ShouldHaveSingleItem()
+            .TraceParent.ShouldNotBeNull().ShouldStartWith($"00-{request.TraceId}-");
     }
 
     [Fact]

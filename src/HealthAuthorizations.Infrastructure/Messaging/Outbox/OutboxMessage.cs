@@ -22,6 +22,9 @@ internal sealed class OutboxMessage
 
     public string? CorrelationId { get; init; }
 
+    /// <summary>W3C trace context of the request that caused it, so the publish continues the same trace.</summary>
+    public string? TraceParent { get; init; }
+
     public int Attempts { get; set; }
 
     public DateTimeOffset NextAttemptAt { get; set; }
@@ -45,6 +48,7 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(m => m.Id).ValueGeneratedNever();
         builder.Property(m => m.RoutingKey).HasMaxLength(150).IsUnicode(false);
         builder.Property(m => m.CorrelationId).HasMaxLength(64).IsUnicode(false);
+        builder.Property(m => m.TraceParent).HasMaxLength(64).IsUnicode(false);
         builder.Property(m => m.LastError).HasMaxLength(1000);
 
         // Only pending messages are indexed: the table can grow without slowing down the processor.

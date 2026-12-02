@@ -50,6 +50,23 @@ services:
           memory: 512M
     restart: unless-stopped
 
+  # Logs, traces and metrics of the API and the consumer (OTLP). Local use only: bound to
+  # 127.0.0.1 and without login, because it shows request data.
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.5
+    container_name: health-authorizations-dashboard
+    environment:
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-18888}:18888"
+      - "127.0.0.1:${OTLP_GRPC_PORT:-4317}:18889"
+      - "127.0.0.1:${OTLP_HTTP_PORT:-4318}:18890"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    restart: unless-stopped
+
 volumes:
   sqlserver-data:
   rabbitmq-data:

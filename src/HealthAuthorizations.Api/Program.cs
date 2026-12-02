@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using HealthAuthorizations.Api.Errors;
 using HealthAuthorizations.Api.Infrastructure;
+using HealthAuthorizations.Api.Observability;
 using HealthAuthorizations.Api.OpenApi;
 using HealthAuthorizations.Api.Reliability;
 using HealthAuthorizations.Api.Security;
@@ -15,6 +16,7 @@ builder.Services
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = InvalidModelStateResponse.Create);
 
+builder.AddObservability();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ProblemDetailsCustomization.Customize);
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddApiDocumentation();
@@ -35,6 +37,7 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 }
 
 app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseSecurity();

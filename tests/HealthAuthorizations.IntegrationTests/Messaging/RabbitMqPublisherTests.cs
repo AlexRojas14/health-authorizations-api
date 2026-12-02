@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using HealthAuthorizations.Infrastructure.Messaging;
 using HealthAuthorizations.Infrastructure.Messaging.Outbox;
@@ -59,10 +60,13 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture broker) : IClassFixtu
             CorrelationId = "corr-123",
         };
 
+        using var publishActivity = new Activity("outbox publish").SetIdFormat(ActivityIdFormat.W3C).Start();
         await using (var publisher = CreatePublisher())
         {
             await publisher.PublishAsync(message, Ct);
         }
+
+        publishActivity.Stop();
 
         var delivery = await WaitForMessageAsync(channel, queue);
         delivery.RoutingKey.ShouldBe("authorization.created.v1");
@@ -72,6 +76,10 @@ public sealed class RabbitMqPublisherTests(RabbitMqFixture broker) : IClassFixtu
         delivery.BasicProperties.ContentType.ShouldBe("application/json");
         delivery.BasicProperties.DeliveryMode.ShouldBe(DeliveryModes.Persistent);
         Encoding.UTF8.GetString(delivery.Body.Span).ShouldBe(message.Payload);
+
+        // The consumer can continue the same trace.
+        var traceParent = delivery.BasicProperties.Headers.ShouldNotBeNull()["traceparent"].ShouldBeOfType<byte[]>();
+        Encoding.UTF8.GetString(traceParent).ShouldStartWith($"00-{publishActivity.TraceId}-");
     }
 
     [Fact]

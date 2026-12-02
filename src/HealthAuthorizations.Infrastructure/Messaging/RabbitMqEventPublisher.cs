@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using HealthAuthorizations.Infrastructure.Messaging.Outbox;
 using Microsoft.Extensions.Options;
@@ -39,6 +40,7 @@ internal sealed class RabbitMqEventPublisher(IOptions<MessagingOptions> options)
                 DeliveryMode = DeliveryModes.Persistent,
                 Timestamp = new AmqpTimestamp(message.OccurredAt.ToUnixTimeSeconds()),
                 AppId = Application.IntegrationEvents.IntegrationEventEnvelope.SourceName,
+                Headers = TraceHeaders(),
             };
 
             // With confirmation tracking enabled this awaits the broker ack and throws on nack.
@@ -66,6 +68,25 @@ internal sealed class RabbitMqEventPublisher(IOptions<MessagingOptions> options)
     {
         await ResetAsync();
         _lock.Dispose();
+    }
+
+    /// <summary>W3C trace context (traceparent, tracestate) of the current publish, for the consumers.</summary>
+    private static Dictionary<string, object?>? TraceHeaders()
+    {
+        if (Activity.Current is not { } activity)
+        {
+            return null;
+        }
+
+        var headers = new Dictionary<string, object?>();
+        DistributedContextPropagator.Current.Inject(activity, headers, static (carrier, key, value) =>
+        {
+            if (carrier is Dictionary<string, object?> map && value is not null)
+            {
+                map[key] = value;
+            }
+        });
+        return headers;
     }
 
     private async Task<IChannel> GetChannelAsync(CancellationToken cancellationToken)

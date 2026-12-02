@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HealthAuthorizations.Infrastructure.Diagnostics;
 using HealthAuthorizations.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +19,7 @@ internal sealed partial class OutboxProcessor(
     IEventPublisher publisher,
     IOptions<MessagingOptions> options,
     TimeProvider timeProvider,
+    OutboxMetrics metrics,
     ILogger<OutboxProcessor> logger)
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(1);
@@ -33,6 +36,7 @@ internal sealed partial class OutboxProcessor(
 
         foreach (var message in messages)
         {
+            using var activity = StartPublishActivity(message);
             try
             {
                 await publisher.PublishAsync(message, cancellationToken);
@@ -43,9 +47,12 @@ internal sealed partial class OutboxProcessor(
                             .SetProperty(m => m.LockedUntil, (DateTimeOffset?)null),
                         cancellationToken);
                 published++;
+                metrics.Published(message.RoutingKey, timeProvider.GetUtcNow() - message.OccurredAt);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                metrics.Failed(message.RoutingKey);
                 await ScheduleRetryAsync(db, message, ex, cancellationToken);
             }
         }
@@ -72,8 +79,28 @@ internal sealed partial class OutboxProcessor(
                 UPDATE next SET [LockedUntil] = {now.Add(LeaseDuration)}
                 OUTPUT inserted.*
                 """)
+            .TagWith(HealthAuthorizationsTelemetry.OutboxPollingTag)
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Continues the trace of the request that produced the event, so the dashboard shows the
+    /// HTTP request, its SQL, the publish and the consumer as a single trace.
+    /// </summary>
+    private static Activity? StartPublishActivity(OutboxMessage message)
+    {
+        ActivityContext.TryParse(message.TraceParent, null, out var parent);
+        var activity = HealthAuthorizationsTelemetry.ActivitySource.StartActivity(
+            $"outbox publish {message.RoutingKey}",
+            ActivityKind.Internal,
+            parent);
+        activity?.SetTag("messaging.system", "rabbitmq");
+        activity?.SetTag("messaging.message.id", message.Id.ToString());
+        activity?.SetTag("messaging.rabbitmq.destination.routing_key", message.RoutingKey);
+        activity?.SetTag("correlation.id", message.CorrelationId);
+        activity?.SetTag("outbox.attempt", message.Attempts + 1);
+        return activity;
     }
 
     private async Task ScheduleRetryAsync(
