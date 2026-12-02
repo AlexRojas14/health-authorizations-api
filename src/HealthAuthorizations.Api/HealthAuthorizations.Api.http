@@ -1,5 +1,95 @@
-@baseUrl = http://localhost:5080
+### Health Authorizations API - requests de ejemplo
+### Ejecute en orden: "create" guarda el id y el ETag que usan las siguientes.
 
-### OpenAPI document (Development only)
+@baseUrl = http://localhost:5080
+@api = {{baseUrl}}/api/v1
+
+### Documento OpenAPI (la UI de Scalar está en {{baseUrl}}/scalar/v1)
 GET {{baseUrl}}/openapi/v1.json
-Accept: application/json
+
+### Catálogos
+GET {{api}}/service-types?onlyActive=true
+
+###
+GET {{api}}/providers?providerTypeId=3&onlyActive=true
+
+###
+GET {{api}}/affiliates?search=AF&page=1&pageSize=10
+
+###
+GET {{api}}/cost-sharing-policies
+
+### Registrar una autorización (repetirla con la misma Idempotency-Key devuelve la original)
+# @name create
+POST {{api}}/authorizations
+Content-Type: application/json
+Idempotency-Key: demo-0001
+
+{
+  "affiliateId": 1,
+  "providerId": 5,
+  "authorizationDate": "2026-12-01",
+  "diagnosis": "Dolor abdominal",
+  "notes": "Paciente referido por medicina general",
+  "services": [
+    { "serviceTypeId": 1, "description": "Consulta de gastroenterología", "claimedAmount": 2500.00 },
+    { "serviceTypeId": 5, "description": "Sonografía abdominal", "claimedAmount": 1800.50 }
+  ]
+}
+
+### Detalle (devuelve el ETag)
+GET {{api}}/authorizations/{{create.response.body.$.id}}
+
+### Listado: más recientes primero; para la siguiente página use ?cursor=<nextCursor>
+GET {{api}}/authorizations?status=Active&pageSize=20
+
+### Listado filtrado
+GET {{api}}/authorizations?affiliateId=1&dateFrom=2026-01-01&dateTo=2026-12-31
+
+### Modificar (requiere If-Match con el ETag; sin él responde 428, desactualizado 412)
+# @name update
+PUT {{api}}/authorizations/{{create.response.body.$.id}}
+Content-Type: application/json
+If-Match: {{create.response.headers.ETag}}
+
+{
+  "affiliateId": 1,
+  "providerId": 5,
+  "authorizationDate": "2026-12-01",
+  "diagnosis": "Gastritis",
+  "services": [
+    { "serviceTypeId": 1, "description": "Consulta de gastroenterología", "claimedAmount": 2500.00 }
+  ]
+}
+
+### Desactivar (se conserva para el historial)
+PATCH {{api}}/authorizations/{{create.response.body.$.id}}/status
+Content-Type: application/json
+If-Match: {{update.response.headers.ETag}}
+
+{
+  "status": "Inactive",
+  "reason": "Registrada por error"
+}
+
+### Error de validación (400 con detalle por campo)
+POST {{api}}/authorizations
+Content-Type: application/json
+
+{
+  "affiliateId": 1,
+  "providerId": 5,
+  "authorizationDate": "2026-12-01",
+  "services": [ { "serviceTypeId": 1, "description": "", "claimedAmount": -10 } ]
+}
+
+### Regla de negocio (422): afiliado inactivo
+POST {{api}}/authorizations
+Content-Type: application/json
+
+{
+  "affiliateId": 20,
+  "providerId": 5,
+  "authorizationDate": "2026-12-01",
+  "services": [ { "serviceTypeId": 1, "description": "Consulta", "claimedAmount": 1000 } ]
+}

@@ -21,6 +21,7 @@ internal abstract class AuthorizationInputValidator<T> : AbstractValidator<T>
         RuleFor(x => x.Notes).MaximumLength(1000).WithName("notas");
 
         RuleFor(x => x.Services)
+            .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("La autorización debe contener al menos un servicio.")
             .Must(s => s.Count <= Authorization.MaxServices)
             .WithMessage($"La autorización admite como máximo {Authorization.MaxServices} servicios.");

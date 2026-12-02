@@ -34,6 +34,35 @@ dotnet user-secrets set "LuckyPennySoftware:LicenseKey" "<clave>" --project src/
 
 o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
 
+## API
+
+- **Documentación interactiva (Scalar)**: <http://localhost:5080/scalar/v1> (la raíz `/` redirige ahí).
+- **OpenAPI**: <http://localhost:5080/openapi/v1.json>.
+- **Ejemplos listos para ejecutar**: [`HealthAuthorizations.Api.http`](src/HealthAuthorizations.Api/HealthAuthorizations.Api.http) (Visual Studio / VS Code REST Client).
+- Versionado en la URL (`/api/v1/...`); la respuesta indica las versiones soportadas en `api-supported-versions`.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/v1/authorizations` | Listado con filtros y paginación por cursor (`nextCursor`) |
+| `GET` | `/api/v1/authorizations/{id}` | Detalle; devuelve `ETag` (admite `If-None-Match` → `304`) |
+| `POST` | `/api/v1/authorizations` | Registro; `201` + `Location`. Con `Idempotency-Key` los reintentos no duplican |
+| `PUT` | `/api/v1/authorizations/{id}` | Modificación; requiere `If-Match` |
+| `PATCH` | `/api/v1/authorizations/{id}/status` | Desactivación con motivo; requiere `If-Match` |
+| `GET` | `/api/v1/service-types`, `/provider-types`, `/intermediaries`, `/policyholders` | Catálogos (`?onlyActive=true`) |
+| `GET` | `/api/v1/providers`, `/api/v1/affiliates` | Prestadores por tipo; búsqueda paginada de afiliados |
+| `GET` | `/api/v1/cost-sharing-policies` | Políticas de distribución vigentes e históricas |
+
+**Errores**: siempre `application/problem+json` (RFC 9457) con un `code` estable y el `traceId`.
+
+| Código HTTP | Cuándo | `code` de ejemplo |
+|---|---|---|
+| 400 | Datos inválidos (detalle por campo en `errors`) o JSON mal formado | `VALIDATION_FAILED`, `BAD_REQUEST` |
+| 404 | La autorización no existe | `NOT_FOUND` |
+| 409 | Operación no permitida por el estado actual | `INACTIVE_AUTHORIZATION`, `INVALID_STATUS_TRANSITION` |
+| 412 | La versión enviada en `If-Match` está desactualizada | `CONCURRENCY_CONFLICT` |
+| 422 | Regla de negocio o referencia inexistente | `INACTIVE_AFFILIATE`, `SERVICE_NOT_ALLOWED`, `AFFILIATE_NOT_FOUND`, `IDEMPOTENCY_KEY_REUSED` |
+| 428 | Falta `If-Match` al modificar | `PRECONDITION_REQUIRED` |
+
 ## Base de datos
 
 - **Migraciones EF Core**: `src/HealthAuthorizations.Infrastructure/Persistence/Migrations`.

@@ -1,11 +1,26 @@
+using System.Text.Json.Serialization;
+using HealthAuthorizations.Api.Errors;
 using HealthAuthorizations.Api.Infrastructure;
+using HealthAuthorizations.Api.OpenApi;
 using HealthAuthorizations.Application;
 using HealthAuthorizations.Application.Abstractions;
 using HealthAuthorizations.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddOpenApi();
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = InvalidModelStateResponse.Create);
+
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+{
+    context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}";
+    context.ProblemDetails.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
+});
+builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
+builder.Services.AddApiDocumentation();
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddApplication(builder.Configuration);
@@ -18,9 +33,18 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     await app.Services.ApplyMigrationsAsync();
 }
 
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+app.MapControllers();
+app.MapApiDocumentation();
 
 await app.RunAsync();
+
+/// <summary>Entry point, public so the API tests can host it with WebApplicationFactory.</summary>
+public partial class Program
+{
+    protected Program()
+    {
+    }
+}
