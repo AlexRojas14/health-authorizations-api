@@ -88,6 +88,22 @@ public class LayerDependencyTests
         result.IsSuccessful.ShouldBeTrue(Describe(result));
     }
 
+    [Fact]
+    public void MessagingImplementations_AreNotPublic()
+    {
+        // Only the options bound from configuration are public.
+        var result = Types.InAssembly(InfrastructureAssembly)
+            .That()
+            .ResideInNamespaceStartingWith($"{InfrastructureNamespace}.Messaging")
+            .And()
+            .DoNotHaveNameEndingWith("Options")
+            .Should()
+            .NotBePublic()
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+    }
+
     private static string Describe(NetArchTest.Rules.TestResult result) =>
         "Tipos que violan la regla: " + string.Join(", ", result.FailingTypeNames ?? []);
 

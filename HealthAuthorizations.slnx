@@ -5,6 +5,9 @@
     <Project Path="src/HealthAuthorizations.Domain/HealthAuthorizations.Domain.csproj" />
     <Project Path="src/HealthAuthorizations.Infrastructure/HealthAuthorizations.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/HealthAuthorizations.EventsConsumer/HealthAuthorizations.EventsConsumer.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HealthAuthorizations.ArchitectureTests/HealthAuthorizations.ArchitectureTests.csproj" />
     <Project Path="tests/HealthAuthorizations.IntegrationTests/HealthAuthorizations.IntegrationTests.csproj" />

@@ -33,3 +33,17 @@ if (-not $existing) {
 else {
     Write-Host "La clave de firma JWT ya existe en user-secrets."
 }
+
+# RabbitMQ credentials, taken from the same .env used by docker compose.
+if ($values['RABBITMQ_PASSWORD']) {
+    $rabbitUser = if ($values['RABBITMQ_USER']) { $values['RABBITMQ_USER'] } else { 'health' }
+    dotnet user-secrets set 'Messaging:RabbitMq:UserName' $rabbitUser --project $apiProject | Out-Null
+    dotnet user-secrets set 'Messaging:RabbitMq:Password' $values['RABBITMQ_PASSWORD'] --project $apiProject | Out-Null
+    if ($values['RABBITMQ_PORT']) {
+        dotnet user-secrets set 'Messaging:RabbitMq:Port' $values['RABBITMQ_PORT'] --project $apiProject | Out-Null
+    }
+    $consumerProject = Join-Path $root 'samples/HealthAuthorizations.EventsConsumer'
+    dotnet user-secrets set 'RabbitMq:UserName' $rabbitUser --project $consumerProject | Out-Null
+    dotnet user-secrets set 'RabbitMq:Password' $values['RABBITMQ_PASSWORD'] --project $consumerProject | Out-Null
+    Write-Host "Credenciales de RabbitMQ guardadas en user-secrets."
+}

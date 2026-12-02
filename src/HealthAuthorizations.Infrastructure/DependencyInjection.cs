@@ -1,5 +1,7 @@
 using HealthAuthorizations.Application.Abstractions;
 using HealthAuthorizations.Infrastructure.Health;
+using HealthAuthorizations.Infrastructure.Messaging;
+using HealthAuthorizations.Infrastructure.Messaging.Outbox;
 using HealthAuthorizations.Infrastructure.Persistence;
 using HealthAuthorizations.Infrastructure.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
@@ -21,13 +23,16 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<AuditingInterceptor>();
+        services.AddMessaging(configuration);
 
         services.AddDbContext<ApplicationDbContext>((serviceProvider, options) => options
             .UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(
                 maxRetryCount: 5,
                 maxRetryDelay: TimeSpan.FromSeconds(10),
                 errorNumbersToAdd: null))
-            .AddInterceptors(serviceProvider.GetRequiredService<AuditingInterceptor>()));
+            .AddInterceptors(
+                serviceProvider.GetRequiredService<AuditingInterceptor>(),
+                serviceProvider.GetRequiredService<OutboxInterceptor>()));
 
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
         services.AddScoped<IAuthorizationIdGenerator, AuthorizationIdGenerator>();

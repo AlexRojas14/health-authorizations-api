@@ -12,10 +12,10 @@ API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizacio
 ## Desarrollo local
 
 ```powershell
-Copy-Item .env.example .env              # ajustar la contraseña de SQL Server
-docker compose up -d --wait              # SQL Server en localhost:14333
+Copy-Item .env.example .env              # ajustar las contraseñas de SQL Server y RabbitMQ
+docker compose up -d --wait              # SQL Server (14333) y RabbitMQ (5672, consola 15672)
 dotnet tool restore                      # instala dotnet-ef (manifiesto local)
-./scripts/set-dev-secrets.ps1            # guarda la cadena de conexión y la clave JWT en user-secrets
+./scripts/set-dev-secrets.ps1            # guarda conexión, clave JWT y credenciales de RabbitMQ en user-secrets
 dotnet run --project src/HealthAuthorizations.Api
 ```
 
@@ -25,6 +25,7 @@ En `Development` la API aplica las migraciones al arrancar (`Database:ApplyMigra
 |------------|--------------|
 | API        | 5080         |
 | SQL Server | 14333        |
+| RabbitMQ   | 5672 (consola: 15672) |
 
 **Licencia de MediatR y AutoMapper** (edición Community, gratuita): sin clave ambas funcionan y solo registran una advertencia. Para configurarla:
 
@@ -106,6 +107,34 @@ Se envía como `Authorization: Bearer <token>`. En Scalar, pegue el token en **A
 
 **Correlation id**: cada respuesta incluye `X-Correlation-Id`. Si el cliente lo envía, se respeta (así varios servicios comparten el mismo id); si no, se genera. Aparece en los logs, en la traza y en los errores (`correlationId`), para seguir un caso de soporte de punta a punta.
 
+### Eventos (RabbitMQ)
+
+Cada cambio de una autorización publica un evento para que otros sistemas reaccionen (auditoría, notificaciones, facturación) sin acoplarse a esta API.
+
+| Evento (routing key) | Cuándo |
+|---|---|
+| `authorization.created.v1` | Se registra una autorización |
+| `authorization.updated.v1` | Se modifican sus datos o servicios |
+| `authorization.status-changed.v1` | Se inactiva o reactiva |
+
+Se publican en el exchange `health-authorizations.events` (tipo `topic`, durable), con mensajes persistentes en JSON. El sobre (`id`, `type`, `version`, `occurredAt`, `source`, `correlationId`, `data`) es estable. Un cambio incompatible publicaría una versión nueva (`.v2`) junto a la anterior, sin romper a quien ya consume la v1.
+
+**Outbox transaccional.** El evento no se envía dentro de la solicitud. Se guarda en la tabla `OutboxMessages` en la misma transacción que el cambio, y un proceso en segundo plano lo publica:
+
+- Si el cambio falla, tampoco queda el evento. Si RabbitMQ está caído, el evento espera en la tabla y se envía cuando vuelve. Nunca se pierde ni se publica algo que no ocurrió.
+- El proceso confirma con RabbitMQ (*publisher confirms*) antes de marcar el mensaje como enviado. Ante un error reintenta con espera exponencial (2, 4, 8… hasta 300 s) y guarda el último error en la fila.
+- Varias réplicas pueden publicar a la vez: cada una toma un lote con `UPDLOCK, READPAST` y una reserva de 1 minuto, así no envían el mismo mensaje dos veces. Si una réplica muere, su reserva vence y otra retoma esos mensajes.
+- La entrega es **al menos una vez**: si el proceso se cae justo después de publicar, el mensaje se reenvía. Por eso cada mensaje lleva un `MessageId` único y los consumidores ignoran los repetidos.
+- RabbitMQ no forma parte de `/health/ready`: mientras no está, la API sigue atendiendo y los eventos se acumulan en el outbox.
+
+**Consumidor de ejemplo** (`samples/HealthAuthorizations.EventsConsumer`). Crea su propia cola `health-authorizations.audit` enlazada a `authorization.*.v1`. Confirma cada mensaje manualmente, descarta duplicados por `MessageId` y envía a la cola `health-authorizations.audit.dlq` los mensajes que no puede procesar.
+
+```powershell
+dotnet run --project samples/HealthAuthorizations.EventsConsumer
+```
+
+La publicación se activa con `Messaging:Enabled` (activa en `Development`). La consola de RabbitMQ está en http://localhost:15672, con el usuario y la contraseña del `.env`.
+
 ## Base de datos
 
 - **Migraciones EF Core**: `src/HealthAuthorizations.Infrastructure/Persistence/Migrations`.
@@ -125,7 +154,7 @@ dotnet ef migrations add <Nombre> --project src/HealthAuthorizations.Infrastruct
 dotnet test
 ```
 
-Las pruebas de integración levantan su propio SQL Server con Testcontainers (requiere Docker). Con poca RAM conviene detener antes el SQL Server de desarrollo: `docker compose stop`.
+Las pruebas de integración levantan su propio SQL Server y RabbitMQ con Testcontainers (requiere Docker). Con poca RAM conviene detener antes el SQL Server de desarrollo: `docker compose stop`.
 
 ## Estructura
 
@@ -134,7 +163,9 @@ src/
   HealthAuthorizations.Domain          Entidades, reglas de negocio y eventos de dominio
   HealthAuthorizations.Application     Casos de uso (CQRS con MediatR), validaciones y DTOs
   HealthAuthorizations.Infrastructure  EF Core, mensajería y seguridad
-  HealthAuthorizations.Api             Endpoints, middleware y documentación OpenAPI
+  HealthAuthorizations.Api             Controladores, middleware y documentación OpenAPI
+samples/
+  HealthAuthorizations.EventsConsumer  Consumidor de ejemplo de los eventos
 tests/
   HealthAuthorizations.UnitTests
   HealthAuthorizations.IntegrationTests

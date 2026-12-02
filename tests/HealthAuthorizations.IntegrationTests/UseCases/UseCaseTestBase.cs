@@ -14,7 +14,7 @@ namespace HealthAuthorizations.IntegrationTests.UseCases;
 /// Runs the use cases through MediatR with the same registrations as the API
 /// (behaviors, validators, AutoMapper, EF Core) against the SQL Server container.
 /// </summary>
-public abstract class UseCaseTestBase(SqlServerFixture fixture) : IAsyncDisposable
+public abstract class UseCaseTestBase : IAsyncDisposable
 {
     protected const int ActiveAffiliateId = 2;
     protected const int InactiveAffiliateId = 20;
@@ -23,7 +23,24 @@ public abstract class UseCaseTestBase(SqlServerFixture fixture) : IAsyncDisposab
     protected const int ConsultationId = 1;
     protected const int LaboratoryId = 4;
 
-    private readonly ServiceProvider _services = BuildServices(fixture.ConnectionString);
+    private readonly ServiceProvider _services;
+
+    protected UseCaseTestBase(SqlServerFixture fixture)
+        : this(fixture, Guid.NewGuid().ToString("N"))
+    {
+    }
+
+    private UseCaseTestBase(SqlServerFixture fixture, string correlationId)
+    {
+        Fixture = fixture;
+        CorrelationId = correlationId;
+        _services = BuildServices(fixture.ConnectionString, correlationId);
+    }
+
+    protected SqlServerFixture Fixture { get; }
+
+    /// <summary>Unique per test, so the outbox rows of each test can be told apart.</summary>
+    protected string CorrelationId { get; }
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -61,7 +78,7 @@ public abstract class UseCaseTestBase(SqlServerFixture fixture) : IAsyncDisposab
     protected async Task<AuthorizationDetailDto> CreateAsync(CreateAuthorizationCommand? command = null) =>
         (await SendAsync(command ?? NewCommand())).Authorization;
 
-    private static ServiceProvider BuildServices(string connectionString)
+    private static ServiceProvider BuildServices(string connectionString, string correlationId)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = connectionString })
@@ -70,6 +87,7 @@ public abstract class UseCaseTestBase(SqlServerFixture fixture) : IAsyncDisposab
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<ICurrentUser>(new TestUser());
+        services.AddSingleton<ICorrelationContext>(new TestCorrelation(correlationId));
         services.AddApplication(configuration);
         services.AddInfrastructure(configuration);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
@@ -78,5 +96,10 @@ public abstract class UseCaseTestBase(SqlServerFixture fixture) : IAsyncDisposab
     private sealed class TestUser : ICurrentUser
     {
         public string UserName => SqlServerFixture.TestUser;
+    }
+
+    private sealed class TestCorrelation(string correlationId) : ICorrelationContext
+    {
+        public string? CorrelationId => correlationId;
     }
 }
