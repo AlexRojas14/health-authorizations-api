@@ -156,10 +156,6 @@ stages:
               target: migrations
               imageName: health-authorizations-migrations
               description: Migraciones de base de datos (bundle de EF Core)
-            consumer:
-              target: consumer
-              imageName: health-authorizations-events-consumer
-              description: Consumidor de ejemplo de los eventos de autorizaciones
         steps:
           - checkout: self
             fetchDepth: 1
@@ -257,12 +253,12 @@ stages:
               cd gitops
               git config user.name "Azure Pipelines"
               git config user.email "pipelines@health-authorizations.invalid"
-              for image in health-authorizations-api health-authorizations-migrations health-authorizations-events-consumer; do
+              for image in health-authorizations-api health-authorizations-migrations; do
                 sed -i "\#name: $(imageRegistry)/$image\$#{n;s#newTag: .*#newTag: $tag#}" "$(overlay)"
               done
               updated="$(grep -c "newTag: $tag\$" "$(overlay)")"
-              if [ "$updated" -ne 3 ]; then
-                echo "Se esperaban 3 imágenes en $(overlay); se actualizaron $updated." >&2
+              if [ "$updated" -ne 2 ]; then
+                echo "Se esperaban 2 imágenes en $(overlay); se actualizaron $updated." >&2
                 exit 1
               fi
               if git diff --quiet; then

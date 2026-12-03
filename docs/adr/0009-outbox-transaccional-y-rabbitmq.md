@@ -14,8 +14,8 @@ Otros sistemas (auditoría, notificaciones al afiliado, facturación a prestador
   - Exchange `topic` durable, mensajes persistentes y *publisher confirms*. Marca el mensaje como enviado solo después de la confirmación.
   - Reintentos con espera exponencial (2, 4, 8… hasta 300 s).
   - Varias réplicas toman lotes distintos con `UPDLOCK, READPAST` y una reserva de un minuto.
-- Entrega **al menos una vez**. Cada mensaje lleva un `MessageId` y los consumidores descartan duplicados. El consumidor de ejemplo lo hace y usa una cola de mensajes muertos (DLQ).
-- El outbox guarda el `traceparent`, así la traza continúa hasta el consumidor ([0010](0010-observabilidad-con-opentelemetry.md)).
+- Entrega **al menos una vez**. Cada mensaje lleva un `MessageId` y los consumidores descartan duplicados. El README describe cómo debe consumir otro sistema (cola propia, *ack* manual, DLQ).
+- El outbox guarda el `traceparent`, así un consumidor puede continuar la misma traza ([0010](0010-observabilidad-con-opentelemetry.md)).
 
 ## Alternativas descartadas
 

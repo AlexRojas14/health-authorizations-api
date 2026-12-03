@@ -73,7 +73,7 @@ sequenceDiagram
     participant DB as SQL Server
     participant O as OutboxProcessor
     participant R as RabbitMQ
-    participant K as Consumidor
+    participant K as Sistema consumidor<br/>(auditoría, facturación...)
 
     C->>A: POST /api/v1/authorizations<br/>Bearer + Idempotency-Key
     A->>H: CreateAuthorizationCommand
@@ -212,11 +212,9 @@ flowchart LR
         argo[Argo CD]
         subgraph nsdev[health-authorizations-dev]
             mig1[Job migraciones<br/>hook Sync] --> api1[API ×1..2]
-            cons1[Consumidor]
         end
         subgraph nsprod[health-authorizations-prod]
             mig2[Job migraciones] --> api2[API ×3..10]
-            cons2[Consumidor]
         end
     end
 

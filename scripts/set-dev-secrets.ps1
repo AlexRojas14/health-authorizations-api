@@ -42,9 +42,6 @@ if ($values['RABBITMQ_PASSWORD']) {
     if ($values['RABBITMQ_PORT']) {
         dotnet user-secrets set 'Messaging:RabbitMq:Port' $values['RABBITMQ_PORT'] --project $apiProject | Out-Null
     }
-    $consumerProject = Join-Path $root 'samples/HealthAuthorizations.EventsConsumer'
-    dotnet user-secrets set 'RabbitMq:UserName' $rabbitUser --project $consumerProject | Out-Null
-    dotnet user-secrets set 'RabbitMq:Password' $values['RABBITMQ_PASSWORD'] --project $consumerProject | Out-Null
     Write-Host "Credenciales de RabbitMQ guardadas en user-secrets."
 }
 

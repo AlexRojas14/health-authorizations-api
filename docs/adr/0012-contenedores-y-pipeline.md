@@ -11,7 +11,7 @@ La API debe correr en contenedores en Kubernetes. Cada imagen que llega a produc
 
 **Imágenes**:
 
-- Un `Dockerfile` multi-etapa con tres destinos: `api`, `migrations` (bundle de EF Core) y `consumer`.
+- Un `Dockerfile` multi-etapa con dos destinos: `api` y `migrations` (bundle de EF Core).
 - Base Ubuntu *chiseled*: sin shell ni gestor de paquetes, con usuario sin privilegios (uid 1654). Versiones fijadas.
 
 **Pipeline** (`azure-pipelines.yml`), que llama a los mismos scripts que se usan en local:
@@ -22,7 +22,7 @@ La API debe correr en contenedores en Kubernetes. Cada imagen que llega a produc
   - Pruebas con cobertura mínima de 80 % de líneas y ramas.
   - SonarCloud (opcional).
   - Trivy sobre la configuración.
-- **Images**: las tres imágenes en paralelo. Cada una se escanea con Trivy (falla en HIGH/CRITICAL corregibles), genera su SBOM CycloneDX y lleva etiquetas OCI.
+- **Images**: las dos imágenes en paralelo. Cada una se escanea con Trivy (falla en HIGH/CRITICAL corregibles), genera su SBOM CycloneDX y lleva etiquetas OCI.
 - **Publicación**: solo desde `main`, en **GHCR** con etiquetas inmutables (commit y número de build).
 - **Deploy**: un commit de la etiqueta nueva en el repositorio GitOps ([0013](0013-gitops-con-argo-cd.md)).
 

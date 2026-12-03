@@ -8,7 +8,7 @@ API REST en .NET 10 para registrar, consultar, modificar e inactivar autorizacio
 - **Consistencia**: concurrencia optimista (`ETag`/`If-Match`), idempotencia en el registro y una sola transacción por operación.
 - **Eventos**: RabbitMQ con outbox transaccional. Ningún evento se pierde, aunque el broker esté caído.
 - **Seguridad**: JWT con tres roles y límites de solicitudes.
-- **Observabilidad**: OpenTelemetry con una sola traza de la solicitud al consumidor.
+- **Observabilidad**: OpenTelemetry con una sola traza desde la solicitud hasta la publicación del evento.
 - **Entrega**: 96 % de cobertura con SQL Server y RabbitMQ reales (Testcontainers). Pipeline en Azure DevOps con escaneo de vulnerabilidades y SBOM. Despliegue GitOps con Argo CD.
 
 ## Inicio rápido
@@ -30,7 +30,6 @@ Después se puede probar en http://localhost:8080/scalar con el usuario `supervi
 |---|---|
 | [Arquitectura](docs/arquitectura.md) | Diagramas de contexto, capas, secuencia, modelo de datos y despliegue |
 | [Decisiones (ADR)](docs/adr/README.md) | 13 decisiones con sus alternativas y consecuencias |
-| [Guion de la demostración](docs/guion-demo.md) | Recorrido, dónde tocar ante cambios típicos y preguntas probables |
 | [Línea base de rendimiento](docs/performance-baseline.md) | Consultas con 200 000 autorizaciones |
 | [Repositorio GitOps](https://github.com/AlexRojas14/health-authorizations-gitops) | Manifiestos de Kubernetes y aplicaciones de Argo CD |
 
@@ -68,7 +67,7 @@ o con la variable de entorno `LUCKYPENNY_LICENSE_KEY`.
 
 ## Ejecutar todo con Docker
 
-Levanta la API, las migraciones, el consumidor de eventos y sus dependencias. No hace falta tener .NET instalado.
+Levanta la API, las migraciones y sus dependencias. No hace falta tener .NET instalado.
 
 ```powershell
 Copy-Item .env.example .env              # ajustar contraseñas
@@ -84,7 +83,7 @@ docker compose --profile app up -d --build --wait
 
 Orden de arranque: SQL Server sano → `migrations` aplica las migraciones y termina → arranca la API. Si las migraciones fallan, la API no arranca con un esquema desactualizado. Los usuarios de demostración son los mismos de la sección [Seguridad](#seguridad).
 
-**Imágenes** (un solo `Dockerfile` con tres destinos: `api`, `migrations`, `consumer`):
+**Imágenes** (un solo `Dockerfile` con dos destinos: `api` y `migrations`):
 
 - Compilación en varias etapas: la imagen final no lleva SDK, código fuente ni herramientas. La restauración de paquetes va en su propia capa y solo se repite si cambia un `.csproj`.
 - Base Ubuntu *chiseled*: sin shell, sin gestor de paquetes y con un usuario sin privilegios (uid 1654). La variante `extra` incluye ICU, necesario para SqlClient y los mensajes en español.
@@ -186,11 +185,14 @@ Se publican en el exchange `health-authorizations.events` (tipo `topic`, durable
 - La entrega es **al menos una vez**: si el proceso se cae justo después de publicar, el mensaje se reenvía. Por eso cada mensaje lleva un `MessageId` único y los consumidores ignoran los repetidos.
 - RabbitMQ no forma parte de `/health/ready`: mientras no está, la API sigue atendiendo y los eventos se acumulan en el outbox.
 
-**Consumidor de ejemplo** (`samples/HealthAuthorizations.EventsConsumer`). Crea su propia cola `health-authorizations.audit` enlazada a `authorization.*.v1`. Confirma cada mensaje manualmente, descarta duplicados por `MessageId` y envía a la cola `health-authorizations.audit.dlq` los mensajes que no puede procesar.
+**Cómo debe consumir otro sistema**:
 
-```powershell
-dotnet run --project samples/HealthAuthorizations.EventsConsumer
-```
+1. Crear su propia cola durable y enlazarla al exchange, por ejemplo con `authorization.*.v1`.
+2. Confirmar cada mensaje (*ack*) solo después de procesarlo.
+3. Ignorar los `MessageId` ya procesados, guardándolos en su base de datos en la misma transacción que su efecto.
+4. Enviar a una cola de mensajes muertos (DLQ) lo que no pueda procesar.
+
+Para continuar la traza, el mensaje trae `traceparent` en sus headers.
 
 La publicación se activa con `Messaging:Enabled` (activa en `Development`). La consola de RabbitMQ está en http://localhost:15672, con el usuario y la contraseña del `.env`.
 
@@ -199,7 +201,7 @@ La publicación se activa con `Messaging:Enabled` (activa en `Development`). La 
 Logs, trazas y métricas con OpenTelemetry. Se exportan por OTLP, así que el mismo código funciona con el Aspire Dashboard en local y con Azure Monitor, Grafana o Jaeger en un clúster; solo cambia la configuración.
 
 - **Logs estructurados (Serilog).** En consola salen en JSON fuera de `Development`, listos para cualquier recolector, y en texto legible en `Development`. Cada entrada lleva `CorrelationId`, `TraceId` y `SpanId`. Cada solicitud deja una sola línea de resumen: método, ruta, estado, duración, usuario y correlation id. La query string no se registra porque puede llevar datos personales (por ejemplo, búsquedas de afiliados). Los health checks solo se registran cuando fallan.
-- **Trazas distribuidas.** Una sola traza une la solicitud HTTP, sus consultas SQL, la publicación desde el outbox, el envío a RabbitMQ y el procesamiento en el consumidor. El outbox guarda el contexto W3C (`traceparent`) de la solicitud y el mensaje lo lleva en sus headers. Las consultas SQL se registran sin los valores de sus parámetros. Se excluyen las sondas `/health` y la consulta periódica del outbox, que llenarían el panel de trazas vacías.
+- **Trazas distribuidas.** Una sola traza une la solicitud HTTP, sus consultas SQL, la publicación desde el outbox y el envío a RabbitMQ, aunque la publicación ocurra segundos después en otro hilo. El outbox guarda el contexto W3C (`traceparent`) de la solicitud y el mensaje lo lleva en sus headers, así un consumidor puede continuar la misma traza. Las consultas SQL se registran sin los valores de sus parámetros. Se excluyen las sondas `/health` y la consulta periódica del outbox, que llenarían el panel de trazas vacías.
 - **Métricas.** Incluye las de ASP.NET Core, Kestrel, EF Core, SqlClient, HttpClient y runtime, más las del negocio:
 
 | Métrica | Qué mide |
@@ -209,7 +211,7 @@ Logs, trazas y métricas con OpenTelemetry. Se exportan por OTLP, así que el mi
 | `health_authorizations.outbox.publish_failures` | Intentos fallidos, que se reintentan |
 | `health_authorizations.outbox.publish_lag` | Segundos desde el cambio hasta que el evento quedó publicado |
 
-**Aspire Dashboard**: http://localhost:18888, con `docker compose up -d`. En `Development` la API y el consumidor ya envían a `http://localhost:4317` (`Observability:OtlpEndpoint`). En otro entorno basta la variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT`. Sin endpoint configurado no se exporta nada. El dashboard local no pide login y solo escucha en `127.0.0.1`.
+**Aspire Dashboard**: http://localhost:18888, con `docker compose up -d`. En `Development` la API ya envía a `http://localhost:4317` (`Observability:OtlpEndpoint`). En otro entorno basta la variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT`. Sin endpoint configurado no se exporta nada. El dashboard local no pide login y solo escucha en `127.0.0.1`.
 
 ## Base de datos
 
@@ -242,11 +244,11 @@ Los mismos scripts corren en local y en el pipeline, así que un error se ve ant
 | Arquitectura | NetArchTest: dependencias entre capas, implementaciones no públicas, sin setters públicos en el dominio | Se rompe una regla |
 | Cobertura | `./scripts/quality/test-coverage.ps1`: todas las pruebas con cobertura y reporte HTML en `TestResults/coverage/report` | Líneas o ramas por debajo del 80 % |
 | Paquetes vulnerables | NuGetAudit en cada restauración, incluidos los transitivos | Hay una vulnerabilidad moderada o mayor |
-| Imágenes y Dockerfile | `./scripts/quality/scan-vulnerabilities.ps1`: Trivy sobre las 3 imágenes y la configuración de Docker | Hay un hallazgo HIGH o CRITICAL que tiene corrección |
+| Imágenes y Dockerfile | `./scripts/quality/scan-vulnerabilities.ps1`: Trivy sobre las 2 imágenes y la configuración de Docker | Hay un hallazgo HIGH o CRITICAL que tiene corrección |
 | SonarCloud | `./scripts/quality/sonar.ps1`: panel, historial, duplicación, *security hotspots* y quality gate | No pasa el quality gate |
 | Actualizaciones | Dependabot (`.github/dependabot.yml`): PR semanales de NuGet e imágenes, agrupados por familia | — |
 
-**Cobertura actual: 96 % de líneas y 93 % de ramas** (223 pruebas). Se mide solo el código de producción: dominio, aplicación, infraestructura y API. Quedan fuera las migraciones generadas, el código de los generadores y el consumidor de ejemplo (configuración en `codecoverage.settings.xml`). Las pruebas que dependen del tiempo usan un reloj controlado (`TimeProvider`), así que no fallan por la velocidad de la máquina.
+**Cobertura actual: 96 % de líneas y 93 % de ramas** (223 pruebas). Se mide solo el código de producción: dominio, aplicación, infraestructura y API. Quedan fuera las migraciones generadas y el código de los generadores (configuración en `codecoverage.settings.xml`). Las pruebas que dependen del tiempo usan un reloj controlado (`TimeProvider`), así que no fallan por la velocidad de la máquina.
 
 ```powershell
 ./scripts/quality/test-coverage.ps1                   # pruebas + cobertura (mínimo 80 %)
@@ -262,7 +264,7 @@ $env:SONAR_TOKEN = '<token>'; ./scripts/quality/sonar.ps1 -Organization <org> -P
 Build ──┬─ Test          compilación (analizadores + NuGetAudit), pruebas, cobertura ≥ 80 %
         ├─ Sonar         SonarCloud y quality gate (opcional)
         └─ Dependencies  paquetes NuGet vulnerables y configuración de Docker (Trivy)
-Images ─── api │ migrations │ consumer  (en paralelo)
+Images ─── api │ migrations  (en paralelo)
            construir → escanear con Trivy + SBOM → publicar en GHCR (solo main)
 Deploy ─── commit de la nueva etiqueta en el repositorio GitOps, overlay dev (solo main, opcional)
 ```
@@ -297,7 +299,7 @@ promoción a prod: pull request revisado que copia las etiquetas a overlays/prod
 ```
 
 - **Kustomize**: una base común y un overlay por ambiente. Dev usa SQL Server, RabbitMQ y Aspire Dashboard dentro del clúster; prod usa servicios administrados y TLS.
-- **Orden del despliegue** (*sync waves* de Argo CD): namespace → ServiceAccount, NetworkPolicies y secretos → job de migraciones (*hook*) → API y consumidor. Si las migraciones fallan, la versión nueva de la API no se despliega.
+- **Orden del despliegue** (*sync waves* de Argo CD): namespace → ServiceAccount, NetworkPolicies y secretos → job de migraciones (*hook*) → API. Si las migraciones fallan, la versión nueva de la API no se despliega.
 - **Sin downtime**: *rolling update* con `maxUnavailable: 0`, *readiness probe* en `/health/ready`, `preStop` y apagado ordenado; HPA y PodDisruptionBudget.
 - **Seguridad**: Pod Security `restricted`, contenedores sin root con sistema de archivos de solo lectura, NetworkPolicies con denegación por defecto, y un login SQL con permisos mínimos para la API (las migraciones usan otro). En prod, los secretos vienen de Azure Key Vault mediante External Secrets.
 
@@ -311,8 +313,6 @@ src/
   HealthAuthorizations.Application     Casos de uso (CQRS con MediatR), validaciones y DTOs
   HealthAuthorizations.Infrastructure  EF Core, mensajería y seguridad
   HealthAuthorizations.Api             Controladores, middleware y documentación OpenAPI
-samples/
-  HealthAuthorizations.EventsConsumer  Consumidor de ejemplo de los eventos
 tests/
   HealthAuthorizations.UnitTests          Dominio y casos de uso, sin dependencias externas
   HealthAuthorizations.IntegrationTests   API, persistencia y mensajería con SQL Server y RabbitMQ reales
@@ -323,18 +323,5 @@ scripts/
   database/                            Script SQL idempotente y carga masiva
   quality/                             Cobertura, Sonar y escaneo de vulnerabilidades
 docs/
-  arquitectura.md, adr/, guion-demo.md, performance-baseline.md
+  arquitectura.md, adr/, performance-baseline.md
 ```
-
-## Glosario (español → código)
-
-| Negocio | Código |
-|---|---|
-| Autorización / Detalle | `Authorization` / `AuthorizationDetail` |
-| Afiliado | `Affiliate` |
-| Contratante (cliente) | `Policyholder` |
-| Intermediario | `Intermediary` |
-| Prestador / Tipo de prestador | `Provider` / `ProviderType` |
-| Tipo de servicio | `ServiceType` |
-| Política de distribución (70 % ARS / 30 % afiliado) | `CostSharingPolicy` |
-| Monto reclamado / ARS / afiliado | `ClaimedAmount` / `InsurerAmount` / `AffiliateAmount` |

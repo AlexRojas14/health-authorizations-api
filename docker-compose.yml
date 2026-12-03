@@ -1,6 +1,6 @@
 # Usage: copy .env.example to .env, then
 #   docker compose up -d --wait                          dependencies only (SQL Server, RabbitMQ, dashboard) for dotnet run
-#   docker compose --profile app up -d --build --wait    everything, including the API, migrations and consumer
+#   docker compose --profile app up -d --build --wait    everything, including the API and migrations
 name: health-authorizations
 
 services:
@@ -51,7 +51,7 @@ services:
           memory: 512M
     restart: unless-stopped
 
-  # Logs, traces and metrics of the API and the consumer (OTLP). Local use only: bound to
+  # Logs, traces and metrics of the API (OTLP). Local use only: bound to
   # 127.0.0.1 and without login, because it shows request data.
   aspire-dashboard:
     image: mcr.microsoft.com/dotnet/aspire-dashboard:13.5
@@ -126,32 +126,6 @@ services:
         limits:
           cpus: "1.0"
           memory: 512M
-    restart: unless-stopped
-
-  events-consumer:
-    profiles: [app]
-    build:
-      context: .
-      target: consumer
-    image: health-authorizations-events-consumer:local
-    container_name: health-authorizations-events-consumer
-    environment:
-      DOTNET_ENVIRONMENT: Production
-      RabbitMq__HostName: rabbitmq
-      RabbitMq__UserName: ${RABBITMQ_USER:-health}
-      RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the .env file}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    deploy:
-      resources:
-        limits:
-          memory: 256M
     restart: unless-stopped
 
 volumes:

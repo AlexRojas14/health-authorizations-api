@@ -7,7 +7,7 @@
 # Requires Docker (Trivy runs in a container; nothing to install).
 
 param(
-    [string[]] $Images = ('health-authorizations-api:local', 'health-authorizations-migrations:local', 'health-authorizations-events-consumer:local'),
+    [string[]] $Images = ('health-authorizations-api:local', 'health-authorizations-migrations:local'),
     [switch] $SkipImages,
     [switch] $SkipPackages,
     [switch] $SkipConfig,

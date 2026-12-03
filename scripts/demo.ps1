@@ -6,7 +6,8 @@
 #   ./scripts/demo.ps1                                   docker compose --profile app (port 8080)
 #   ./scripts/demo.ps1 -BaseUrl http://localhost:5080     dotnet run
 #   ./scripts/demo.ps1 -Pause                            waits for Enter between sections
-#   ./scripts/demo.ps1 -ShowEvents                       also shows what the consumer received
+#   ./scripts/demo.ps1 -ShowEvents                       also shows the events published from the outbox
+# It requests 4 tokens; the API allows 5 per minute per IP, so wait a minute between runs.
 
 param(
     [string]$BaseUrl = 'http://localhost:8080',
@@ -197,14 +198,29 @@ Assert-Status (Invoke-Api GET '/authorizations?cursor=no-es-un-cursor' -Token $r
 
 # ---------------------------------------------------------------------------------------------
 if ($ShowEvents) {
-    Write-Section '8. Eventos publicados (outbox -> RabbitMQ -> consumidor)'
+    Write-Section '8. Eventos publicados (outbox -> RabbitMQ)'
+    # The publisher polls every 2 s; give it time to confirm the last event with RabbitMQ.
     Start-Sleep -Seconds 5
+    $query = "SET NOCOUNT ON; SELECT RoutingKey, CONVERT(varchar(19), OccurredAt, 120), " +
+        "ISNULL(CONVERT(varchar(19), ProcessedAt, 120), 'pendiente'), Attempts " +
+        "FROM OutboxMessages WHERE CorrelationId = '$correlationId' ORDER BY OccurredAt"
+    # Reads the outbox inside the SQL Server container, with the password the container already has.
     $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    docker logs health-authorizations-events-consumer --since 5m 2>&1 |
-        Select-String -SimpleMatch $authorization.number |
-        Select-Object -Last 10 |
-        ForEach-Object { Write-Host "          $_" }
+    $saPassword = docker exec health-authorizations-sqlserver printenv MSSQL_SA_PASSWORD
+    $rows = docker exec health-authorizations-sqlserver /opt/mssql-tools18/bin/sqlcmd `
+        -S localhost -U sa -P $saPassword -C -d HealthAuthorizations -h -1 -W -s '|' -Q $query 2>&1
+    $saPassword = $null
     $ErrorActionPreference = $previous
+    Write-Host '          evento | registrado | publicado | intentos'
+    $rows | Where-Object { "$_".Trim() } | ForEach-Object { Write-Host "          $_" }
+    $published = @($rows | Where-Object { "$_" -match '^authorization\..*\|\d{4}-' -and "$_" -notmatch 'pendiente' }).Count
+    if ($published -ge 3) {
+        Write-Host "  [OK]    $published eventos registrados y confirmados por RabbitMQ" -ForegroundColor Green
+    }
+    else {
+        $script:failures++
+        Write-Host "  [FALLA] Se esperaban al menos 3 eventos publicados y hay $published" -ForegroundColor Red
+    }
     Write-Host "  La traza completa está en el Aspire Dashboard (http://localhost:18888), filtrando por $correlationId."
 }
 

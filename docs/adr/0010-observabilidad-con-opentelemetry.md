@@ -11,7 +11,7 @@ Ante un reclamo ("mi autorización no llegó a facturación") hay que seguir el 
 
 - **OpenTelemetry** para trazas y métricas, exportadas por **OTLP**: el estándar que aceptan todas esas plataformas.
 - **Serilog** para logs estructurados, en JSON fuera de `Development`. Cada línea lleva `TraceId`, `SpanId` y `CorrelationId`.
-- **Una sola traza de punta a punta**: el outbox guarda el `traceparent` W3C de la solicitud, el publicador lo pone en los headers del mensaje y el consumidor continúa la traza.
+- **Una sola traza de punta a punta**: el outbox guarda el `traceparent` W3C de la solicitud, el publicador lo pone en los headers del mensaje y cualquier consumidor puede continuar la traza.
 - **Métricas de negocio** en el medidor `HealthAuthorizations`: eventos registrados, publicados, fallidos y la demora del outbox.
 - **Privacidad**: no se registran la query string (puede tener datos de afiliados) ni los parámetros SQL.
 - **Ruido**: se excluyen de las trazas las sondas `/health` y la consulta periódica del outbox.

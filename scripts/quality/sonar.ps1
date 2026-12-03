@@ -29,9 +29,9 @@ $arguments = @(
     # Sonar's C# plugin reads the Visual Studio XML coverage format and TRX test results.
     "/d:sonar.cs.vscoveragexml.reportsPaths=$results/**/*.xml",
     "/d:sonar.cs.vstest.reportsPaths=$results/**/*.trx",
-    # Generated code and the sample consumer are not part of the product.
+    # Generated code is not part of the product.
     '/d:sonar.exclusions=**/Persistence/Migrations/**,**/obj/**,**/bin/**',
-    '/d:sonar.coverage.exclusions=samples/**,tests/**,**/Program.cs,**/DesignTimeDbContextFactory.cs',
+    '/d:sonar.coverage.exclusions=tests/**,**/Program.cs,**/DesignTimeDbContextFactory.cs',
     '/d:sonar.cpd.exclusions=tests/**',
     '/d:sonar.qualitygate.wait=true'
 )
