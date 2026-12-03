@@ -17,7 +17,7 @@
     <PackageVersion Include="Scalar.AspNetCore" Version="2.21.0" />
     <PackageVersion Include="Asp.Versioning.Mvc" Version="10.2.1" />
     <PackageVersion Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.2.1" />
-    <PackageVersion Include="Asp.Versioning.OpenApi" Version="10.2.1" />
+    <PackageVersion Include="Asp.Versioning.OpenApi" Version="10.2.3" />
   </ItemGroup>
 
   <!-- Application: MediatR and AutoMapper use the Lucky Penny Community license (key from configuration) -->
