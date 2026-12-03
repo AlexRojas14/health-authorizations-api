@@ -54,7 +54,7 @@ services:
   # Logs, traces and metrics of the API (OTLP). Local use only: bound to
   # 127.0.0.1 and without login, because it shows request data.
   aspire-dashboard:
-    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.5
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
     container_name: health-authorizations-dashboard
     environment:
       DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
